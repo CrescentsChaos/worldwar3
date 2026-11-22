@@ -93,7 +93,12 @@
   "hypersonic": "Campini Rocket Jet (what-if)",
   "tactical_nuke": "Fisica Tactical Bomb (what-if)",
   "nuke": "Bomba Atomica (what-if)",
-  "mega_nuke": "Bomba Finale (what-if)"
+  "mega_nuke": "Bomba Finale (what-if)",
+  "landing_craft": "MTM Landing Craft",
+  "transport_ship": "San Giorgio LPD",
+  "supply_ship": "Stromboli Oiler",
+  "cargo_plane": "C-130J Hercules",
+  "heavy_heli": "CH-47F Chinook ITA"
  },
  "strategies": {
   "ariete": {

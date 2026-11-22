@@ -1,13 +1,13 @@
 class_name SegBar
 extends Control
-## Segmented integrity bar used for the two capitals in the top bar.
+## Smooth integrity bar used for the two capitals in the top bar (the old battery-style segments are gone).
 
 var value := 0.0
 var max_value := 1.0
 var color := Color(0.36, 0.62, 0.88)
 var from_right := false
 var text := ""
-var segments := 20
+var ghost := -1.0               # pale trail where capital damage was just taken
 
 
 func _init() -> void:
@@ -17,10 +17,22 @@ func _init() -> void:
 func set_state(v: float, m: float, txt: String) -> void:
 	if is_equal_approx(v, value) and is_equal_approx(m, max_value) and txt == text:
 		return
+	if ghost < 0.0 or v > ghost:
+		ghost = v
 	value = v
 	max_value = m
 	text = txt
+	set_process(true)
 	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if ghost > value + 0.5:
+		ghost = maxf(value, ghost - max_value * 0.12 * delta)
+		queue_redraw()
+	else:
+		ghost = value
+		set_process(false)
 
 
 func _draw() -> void:
@@ -31,12 +43,14 @@ func _draw() -> void:
 	var fw := inner.size.x * frac
 	var fx := inner.position.x + (inner.size.x - fw if from_right else 0.0)
 	var fr := Rect2(fx, inner.position.y, fw, inner.size.y)
-	var col := color if frac > 0.3 else MilTheme.BAD
-	draw_rect(fr, Color(col, 0.88))
+	var gf := clampf(ghost / maxf(max_value, 1.0), 0.0, 1.0)
+	if gf > frac + 0.002:
+		var gw := inner.size.x * gf
+		var gx := inner.position.x + (inner.size.x - gw if from_right else 0.0)
+		draw_rect(Rect2(gx, inner.position.y, gw, inner.size.y), Color(1.0, 0.95, 0.85, 0.5))
+	var col := Combatant.hp_color(frac)
+	draw_rect(fr, Color(col, 0.92))
 	draw_rect(Rect2(fr.position, Vector2(fr.size.x, 2.0)), Color(1, 1, 1, 0.2))
-	for i in range(1, segments):
-		var x := inner.position.x + inner.size.x * float(i) / float(segments)
-		draw_line(Vector2(x, inner.position.y), Vector2(x, inner.end.y), Color(0, 0, 0, 0.55), 1.0)
 	draw_rect(r, MilTheme.LINE_HI, false, 1.0)
 	var font := MilTheme.font_mono()
 	var fs := 12

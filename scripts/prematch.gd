@@ -13,6 +13,8 @@ var _strategy_group := ButtonGroup.new()
 var _faction_btns: Dictionary = {}
 var _strat_box: VBoxContainer
 var _faction_text: RichTextLabel
+var _p_flag: FlagRect
+var _e_flag: FlagRect
 var _strategy_text: RichTextLabel
 var _map_opt: OptionButton
 var _map_text: Label
@@ -112,6 +114,9 @@ func _build() -> void:
 		_faction_btns[f] = b
 
 	_faction_text = _rich(Vector2(326, 114), Vector2(396, 484))
+	_p_flag = FlagRect.new(Vector2(84, 56))
+	_p_flag.position = Vector2(638, 110)
+	add_child(_p_flag)
 
 	_label("STRATEGY", Vector2(750, 108), Vector2(260, 24), 16, GOLD)
 	_strat_box = VBoxContainer.new()
@@ -130,7 +135,10 @@ func _build() -> void:
 		_enemy_opt.add_item(str(GameData.factions[fid].get("name", fid)))
 	_enemy_opt.item_selected.connect(_on_enemy_selected)
 	add_child(_enemy_opt)
-	_enemy_text = _label("", Vector2(1036, 186), Vector2(210, 150), 13, Color(0.78, 0.82, 0.75))
+	_e_flag = FlagRect.new(Vector2(64, 42))
+	_e_flag.position = Vector2(1036, 184)
+	add_child(_e_flag)
+	_enemy_text = _label("", Vector2(1036, 232), Vector2(210, 106), 13, Color(0.78, 0.82, 0.75))
 	_enemy_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_refresh_enemy_text()
 
@@ -252,6 +260,8 @@ func _income_lines(src: Dictionary) -> Array:
 
 func _refresh_faction_text() -> void:
 	var f: Dictionary = GameData.factions[_pf]
+	if _p_flag != null:
+		_p_flag.set_faction(_pf)
 	var t := "[font_size=24][b]%s[/b][/font_size]\n" % str(f.get("name", _pf))
 	t += "[color=#f5991f]%s[/color]  -  %s\n\n" % [str(f.get("tagline", "")), str(f.get("era", ""))]
 	t += str(f.get("desc", "")) + "\n\n"
@@ -318,6 +328,8 @@ func _on_map_selected(i: int) -> void:
 
 
 func _refresh_enemy_text() -> void:
+	if _e_flag != null:
+		_e_flag.set_faction("" if _enemy_choice == "random" else _enemy_choice)
 	if _enemy_choice == "random":
 		_enemy_text.text = "A random army with a random strategy. You will see who it is when the battle starts."
 	else:

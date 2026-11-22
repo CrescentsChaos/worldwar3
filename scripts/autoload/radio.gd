@@ -27,7 +27,7 @@ const COOLDOWN := {
 	"ack_move": 1.4, "ack_attack": 1.4, "ack_hold": 1.4, "retreat": 12.0, "smoke": 14.0, "recon_lost": 12.0,
 	"capital_hit": 14.0, "enemy_comms": 30.0, "power_down": 20.0, "repaired": 12.0, "dig_in": 40.0, "fortify": 10.0,
 	"intercept_ok": 6.0, "structure_lost": 4.0, "low_ammo": 14.0, "sector_taken": 5.0, "sector_lost": 8.0, "ack_board": 2.0,
-	"dropoff": 4.0, "rearm": 20.0,
+	"dropoff": 4.0, "rearm": 20.0, "airdrop_go": 6.0, "weapon_swap": 5.0,
 }
 const PRIO := {
 	"nuke_enemy": 3, "capital_hit": 3, "victory": 3, "defeat": 3, "battle_start": 3, "prep_start": 2,
@@ -73,6 +73,14 @@ const LINES := {
 	"dropoff": ["unit", [
 		"{cs}: troops are on the ground at {grid}.",
 		"{cs}: dismount complete, infantry deployed.",
+	]],
+	"airdrop_go": ["unit", [
+		"{cs}: over the drop zone, green light, paratroopers away.",
+		"{cs}: stick is out, supplies falling at {grid}.",
+	]],
+	"weapon_swap": ["unit", [
+		"{cs}: new kit issued, re-armed and ready.",
+		"{cs}: weapons swapped, good to go.",
 	]],
 	"unit_ready": ["hq", [
 		"{hq}: {name} is ready for tasking.",

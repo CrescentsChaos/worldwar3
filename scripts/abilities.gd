@@ -11,6 +11,11 @@ extends RefCounted
 ##   designate   paints enemies in sight: painted targets take +25% damage from everybody and stay visible (spotter / sniper / scout)
 ##   radar       detects stealth aircraft in a radius, so SAMs / AA get their full range against them
 ##   sonar       detects submarines and divers in a radius
+##   hull_down   tanks that hold still in a firing position get +4 armour and take 20% less damage (v10)
+##   aps         active protection: destroys one incoming missile / rocket, then recharges for ~12 s (v10, modern tanks)
+##   stabilizer  gun stabiliser: shoots on the move. Tanks without it must (almost) stop to fire (v10)
+##   amphibious  swims rivers at reduced speed instead of needing a bridge (v10, wheeled / tracked APCs)
+##   shoot_scoot artillery relocates after a salvo so counter-battery fire misses (v10)
 ##   withdraw    badly damaged units fall back to a repair point (depot / hospital / airbase / port / capital), are fixed up and return
 ## ACTIVE (key Z on the selection; AI units use them on their own)
 ##   smoke       drops a smoke screen: ground units inside it cannot be targeted from range
@@ -24,9 +29,15 @@ const INFO := {
 	"designate": {"name": "Designate Targets", "active": false, "desc": "Paints enemies in sight: +25% damage taken from all your forces, and they stay visible."},
 	"radar": {"name": "Radar", "active": false, "desc": "Detects stealth aircraft nearby so air defence can engage them at full range."},
 	"sonar": {"name": "Sonar", "active": false, "desc": "Detects submarines and divers nearby."},
+	"hull_down": {"name": "Hull Down", "active": false, "desc": "Holding still in a firing position: +4 armour and 20% less damage taken until it moves."},
+	"aps": {"name": "Active Protection", "active": false, "desc": "Hard-kill system (Trophy / Afghanit class): destroys one incoming missile or rocket, then needs about 12 s to recharge."},
+	"stabilizer": {"name": "Gun Stabiliser", "active": false, "desc": "Fires accurately on the move. Tanks without one must almost stop to shoot."},
+	"amphibious": {"name": "Amphibious", "active": false, "desc": "Swims rivers on its own (slowly). Other vehicles need a bridge."},
+	"shoot_scoot": {"name": "Shoot & Scoot", "active": false, "desc": "Drives away from its firing point after a salvo so counter-battery fire misses."},
 	"withdraw": {"name": "Fall Back & Repair", "active": false, "desc": "When badly damaged it retreats to a repair point, gets fixed, then returns."},
 	"smoke": {"name": "Smoke Screen", "active": true, "cd": 28.0, "desc": "Drops smoke: ground units inside cannot be targeted from range (Z)."},
 	"fortify": {"name": "Fortify", "active": true, "cd": 45.0, "desc": "Builds a sandbag MG nest in front of the unit for free (Z)."},
+	"drop_crate": {"name": "Drop Supply Crate", "active": true, "cd": 8.0, "desc": "Leaves a crate of supplies on the ground (or drops it by parachute from a plane). Friendly units nearby reload from it (Y)."},
 	"unload": {"name": "Dismount Troops", "active": true, "cd": 5.0, "desc": "Unloads the carried infantry immediately (U or Z)."},
 }
 
@@ -84,8 +95,10 @@ static func for_def(kind: String, d: Dictionary) -> Array:
 				out.append("dig_in")
 			out.append("withdraw")
 		"vehicles":
+			var modern := is_modern(d)
 			if role == "artillery":
 				out.append("siege")
+				out.append("shoot_scoot")
 			elif role == "anti_air":
 				out.append("radar")
 			else:
@@ -96,6 +109,14 @@ static func for_def(kind: String, d: Dictionary) -> Array:
 				out.append("designate")
 			if ["armored_car", "apc", "tank", "heavy_tank", "mammoth"].has(id):
 				out.append("suppress")
+			if ["tank", "light_tank", "heavy_tank", "mammoth", "tank_destroyer", "flame_tank"].has(id):
+				out.append("hull_down")
+			if modern and ["armored_car", "apc", "light_tank", "tank", "heavy_tank", "mammoth", "tank_destroyer"].has(id):
+				out.append("stabilizer")
+			if modern and ["tank", "heavy_tank", "mammoth"].has(id):
+				out.append("aps")
+			if modern and ["armored_car", "apc"].has(id):
+				out.append("amphibious")
 			out.append("withdraw")
 		"air":
 			if id == "helicopter" or id == "gunship":
@@ -117,10 +138,22 @@ static func for_def(kind: String, d: Dictionary) -> Array:
 					out.append("radar")
 				if id == "destroyer" or id == "frigate" or id == "torpedo_boat":
 					out.append("sonar")
-				if role != "carrier":
+				if d.has("seats") and role != "carrier":
+					out.append("unload")
+				if role != "carrier" and role != "transport" and role != "logistics":
 					out.append("smoke")
 				out.append("withdraw")
+	if kind == "unit" and float(d.get("supply_cap", 0.0)) >= 250.0 and str(d.get("role", "")) != "crate":
+		out.append("drop_crate")
 	return out
+
+
+## Modern-era armies (2020s) have stabilised guns, active protection and swimming APCs; the WW2 armies do not.
+static func is_modern(d: Dictionary) -> bool:
+	var fid := str(d.get("faction", ""))
+	if fid == "" or not GameData.factions.has(fid):
+		return true
+	return str(GameData.factions[fid].get("era", "Modern")).begins_with("Modern")
 
 
 ## How far a unit sees (fog of war + spotting). Data key "vision" wins.

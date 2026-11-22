@@ -57,7 +57,9 @@
   "wait_for_load": 18.0,
   "survive_chance": 0.55,
   "heli_survive_chance": 0.12,
-  "auto_board_radius": 520
+  "auto_board_radius": 520,
+  "ship_board_range": 120,
+  "landing_search": 480
  },
  "flight": {
   "default_rearm_time": 10.0,
@@ -84,5 +86,48 @@
    "air": 0.0
   },
   "decay": 3.0
+ },
+ "airdrop": {
+  "fall_time": 2.6,
+  "scatter": 46,
+  "stick_gap": 0.2,
+  "crate_supply": 250,
+  "crate_min": 150,
+  "drop_depth": 380,
+  "wind": 22,
+  "ai_zone_depth": 0.62
+ },
+ "motion": {
+  "_doc": "Movement physics per drive type. accel/brake = seconds from 0 to top speed / top speed to 0. turn/pivot = degrees per second (pivot = turning on the spot, 0 = cannot). Per-unit overrides: accel_time, brake_time, turn_rate, pivot_rate.",
+  "foot": {
+   "accel": 0.35,
+   "brake": 0.18,
+   "turn": 520,
+   "pivot": 520
+  },
+  "wheeled": {
+   "accel": 2.4,
+   "brake": 1.3,
+   "turn": 80,
+   "pivot": 0
+  },
+  "truck": {
+   "accel": 4.2,
+   "brake": 2.3,
+   "turn": 52,
+   "pivot": 0
+  },
+  "tracked": {
+   "accel": 3.0,
+   "brake": 1.5,
+   "turn": 100,
+   "pivot": 80
+  },
+  "heavy": {
+   "accel": 5.2,
+   "brake": 2.6,
+   "turn": 64,
+   "pivot": 46
+  }
  }
 }

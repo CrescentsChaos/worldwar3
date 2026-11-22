@@ -1,0 +1,381 @@
+{
+ "rifle": {
+  "name": "Assault Rifle",
+  "short": "RIFLE",
+  "desc": "Reliable all-rounder. Good against infantry, weak against vehicles, useless against armour and aircraft.",
+  "dmg": 1.0,
+  "rng": 1.0,
+  "cd": 1.0,
+  "ammo": 1.0,
+  "swap": true,
+  "cost": 20,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.0,
+   "vehicle": 0.85,
+   "armor": 0.45,
+   "structure": 0.7
+  },
+  "pierce": 0.0,
+  "port": {
+   "dmg": 0.05
+  }
+ },
+ "carbine": {
+  "name": "Carbine / CQB Rifle",
+  "short": "CARBINE",
+  "desc": "Short and fast-firing. Lethal inside 100 m, outranged by everything else.",
+  "dmg": 0.86,
+  "rng": 0.73,
+  "cd": 0.31,
+  "ammo": 1.67,
+  "swap": true,
+  "cost": 20,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.15,
+   "vehicle": 0.7,
+   "armor": 0.3,
+   "structure": 0.55
+  },
+  "pierce": 0.0,
+  "port": {
+   "dmg": 0.05
+  }
+ },
+ "smg": {
+  "name": "Submachine Gun",
+  "short": "SMG",
+  "desc": "Very high rate of fire at short range. Best for clearing buildings and trenches.",
+  "dmg": 0.75,
+  "rng": 0.55,
+  "cd": 0.3,
+  "ammo": 1.8,
+  "swap": true,
+  "cost": 20,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.25,
+   "vehicle": 0.6,
+   "armor": 0.25,
+   "structure": 0.5
+  },
+  "pierce": 0.0,
+  "port": {
+   "dmg": 0.04
+  }
+ },
+ "lmg": {
+  "name": "Light Machine Gun",
+  "short": "LMG",
+  "desc": "Belt-fed suppressive fire: long range, huge magazine, shreds infantry.",
+  "dmg": 1.0,
+  "rng": 1.35,
+  "cd": 0.23,
+  "ammo": 2.5,
+  "swap": true,
+  "cost": 40,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.1,
+   "vehicle": 0.8,
+   "armor": 0.35,
+   "structure": 0.8
+  },
+  "pierce": 0.0,
+  "suppress": true,
+  "port": {
+   "dmg": 0.1
+  }
+ },
+ "shotgun": {
+  "name": "Combat Shotgun",
+  "short": "SHOTGUN",
+  "desc": "Devastating at point blank, nothing beyond 80 m.",
+  "dmg": 2.43,
+  "rng": 0.62,
+  "cd": 1.29,
+  "ammo": 0.42,
+  "swap": true,
+  "cost": 20,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.7,
+   "vehicle": 0.4,
+   "armor": 0.15,
+   "structure": 0.25
+  },
+  "pierce": 0.0,
+  "prefer": [
+   "infantry"
+  ],
+  "port": {
+   "dmg": 0.02
+  }
+ },
+ "dmr": {
+  "name": "Designated Marksman Rifle",
+  "short": "DMR",
+  "desc": "Slow, accurate, long-range rifle. Picks off infantry.",
+  "dmg": 3.43,
+  "rng": 2.08,
+  "cd": 1.71,
+  "ammo": 0.33,
+  "swap": true,
+  "cost": 40,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.5,
+   "vehicle": 0.5,
+   "armor": 0.15,
+   "structure": 0.3
+  },
+  "pierce": 1.0,
+  "prefer": [
+   "infantry"
+  ],
+  "port": {
+   "dmg": 0.03
+  }
+ },
+ "grenade_launcher": {
+  "name": "Grenade Launcher",
+  "short": "GL",
+  "desc": "Lobs explosive grenades: area damage, best against groups of infantry.",
+  "dmg": 4.3,
+  "rng": 1.15,
+  "cd": 2.57,
+  "ammo": 0.18,
+  "swap": true,
+  "cost": 50,
+  "proj": "grenade",
+  "targets": [
+   "ground"
+  ],
+  "splash": 38.0,
+  "vs": {
+   "infantry": 1.3,
+   "vehicle": 0.7,
+   "armor": 0.3,
+   "structure": 0.6
+  },
+  "pierce": 0.0,
+  "port": {
+   "dmg": 0.06
+  }
+ },
+ "at_launcher": {
+  "name": "Anti-Tank Launcher",
+  "short": "AT ROCKET",
+  "desc": "Unguided rocket. Excellent against vehicles, poor against infantry, few rounds.",
+  "dmg": 8.6,
+  "rng": 1.35,
+  "cd": 3.14,
+  "ammo": 0.05,
+  "swap": true,
+  "cost": 70,
+  "proj": "rocket",
+  "targets": [
+   "ground"
+  ],
+  "splash": 22.0,
+  "pierce": 0.0,
+  "vs": {
+   "infantry": 0.35,
+   "vehicle": 1.25,
+   "armor": 1.25,
+   "structure": 1.1
+  },
+  "prefer": [
+   "armor",
+   "vehicle"
+  ],
+  "port": {
+   "pierce": 4.0
+  }
+ },
+ "atgm_launcher": {
+  "name": "Guided Anti-Tank Missile",
+  "short": "ATGM",
+  "desc": "Top-attack guided missile: very long range, punches through the heaviest armour. 4 rounds.",
+  "dmg": 17.9,
+  "rng": 2.38,
+  "cd": 5.14,
+  "ammo": 0.033,
+  "swap": true,
+  "cost": 110,
+  "proj": "atgm",
+  "targets": [
+   "ground"
+  ],
+  "splash": 0.0,
+  "pierce": 14.0,
+  "vs": {
+   "infantry": 0.2,
+   "vehicle": 1.2,
+   "armor": 1.5,
+   "structure": 0.5
+  },
+  "prefer": [
+   "armor",
+   "vehicle"
+  ],
+  "port": {
+   "pierce": 6.0
+  }
+ },
+ "aa_launcher": {
+  "name": "Man-Portable Air Defence",
+  "short": "MANPADS",
+  "desc": "Heat-seeking missile. Only fires at aircraft - the holder cannot shoot at the ground.",
+  "dmg": 4.6,
+  "rng": 1.85,
+  "cd": 2.3,
+  "ammo": 0.033,
+  "swap": true,
+  "cost": 90,
+  "proj": "rocket",
+  "targets": [
+   "air"
+  ],
+  "splash": 0.0,
+  "pierce": 0.0,
+  "vs": {
+   "air": 1.0
+  },
+  "prefer": [
+   "air"
+  ],
+  "port": {}
+ },
+ "sniper": {
+  "name": "Anti-Materiel Sniper Rifle",
+  "short": "SNIPER",
+  "desc": "One shot, one kill against infantry. Needs special training: cannot be swapped.",
+  "dmg": 7.86,
+  "rng": 2.54,
+  "cd": 3.43,
+  "ammo": 0.15,
+  "swap": false,
+  "cost": 0,
+  "proj": "sniper",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 3.0,
+   "vehicle": 0.35,
+   "armor": 0.1,
+   "structure": 0.15
+  },
+  "pierce": 2.0,
+  "prefer": [
+   "infantry"
+  ],
+  "port": {
+   "dmg": 0.03
+  }
+ },
+ "flamethrower": {
+  "name": "Flamethrower",
+  "short": "FLAME",
+  "desc": "Short range fire stream, burns infantry and bunkers. Cannot be swapped.",
+  "dmg": 1.3,
+  "rng": 0.54,
+  "cd": 0.17,
+  "ammo": 1.25,
+  "swap": false,
+  "cost": 0,
+  "proj": "flame",
+  "targets": [
+   "ground"
+  ],
+  "splash": 26.0,
+  "pierce": 4.0,
+  "vs": {
+   "infantry": 1.8,
+   "structure": 1.3
+  },
+  "prefer": [
+   "infantry"
+  ],
+  "port": {}
+ },
+ "mortar": {
+  "name": "Light Mortar",
+  "short": "MORTAR",
+  "desc": "Indirect fire: long range, needs spotters. Cannot be swapped.",
+  "dmg": 4.86,
+  "rng": 3.08,
+  "cd": 3.7,
+  "ammo": 0.13,
+  "swap": false,
+  "cost": 0,
+  "proj": "mortar",
+  "targets": [
+   "ground"
+  ],
+  "splash": 48.0,
+  "vs": {
+   "infantry": 1.4,
+   "vehicle": 0.8,
+   "armor": 0.4,
+   "structure": 0.6
+  },
+  "pierce": 0.0,
+  "port": {}
+ },
+ "sidearm": {
+  "name": "Sidearm",
+  "short": "SIDEARM",
+  "desc": "A pistol for self-defence. Medics, engineers and officers are not frontline fighters.",
+  "dmg": 1.1,
+  "rng": 0.6,
+  "cd": 0.9,
+  "ammo": 0.7,
+  "swap": false,
+  "cost": 0,
+  "proj": "bullet",
+  "targets": [
+   "ground"
+  ],
+  "vs": {
+   "infantry": 1.0,
+   "vehicle": 0.5,
+   "armor": 0.1,
+   "structure": 0.2
+  },
+  "pierce": 0.0,
+  "port": {}
+ },
+ "bite": {
+  "name": "Attack Dog",
+  "short": "BITE",
+  "desc": "Closes in and detonates. Cannot be swapped.",
+  "dmg": 1.0,
+  "rng": 1.0,
+  "cd": 1.0,
+  "ammo": 1.0,
+  "swap": false,
+  "cost": 0,
+  "port": {}
+ }
+}

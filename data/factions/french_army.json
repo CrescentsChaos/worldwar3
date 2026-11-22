@@ -91,7 +91,12 @@
   "hypersonic": "ASN4G Hypersonic",
   "tactical_nuke": "ASMPA TN 81",
   "nuke": "M51 SLBM",
-  "mega_nuke": "M51 MIRV Salvo"
+  "mega_nuke": "M51 MIRV Salvo",
+  "landing_craft": "CDIC Landing Craft",
+  "transport_ship": "Mistral-class BPC",
+  "supply_ship": "BRF Jacques Chevallier Oiler",
+  "cargo_plane": "C-130J Hercules",
+  "heavy_heli": "NH90 Caiman Heavy Lift"
  },
  "strategies": {
   "maginot": {

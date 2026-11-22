@@ -91,7 +91,12 @@
   "hypersonic": "HCSW (development)",
   "tactical_nuke": "Trident II D5 (Holbrooke, sub-strategic)",
   "nuke": "Trident II D5 (3 warheads)",
-  "mega_nuke": "Trident II D5 (full salvo)"
+  "mega_nuke": "Trident II D5 (full salvo)",
+  "landing_craft": "LCU Mk10 Landing Craft",
+  "transport_ship": "RFA Mounts Bay (LSD)",
+  "supply_ship": "RFA Tidespring Oiler",
+  "cargo_plane": "C-130J Hercules C5",
+  "heavy_heli": "Chinook HC6"
  },
  "strategies": {
   "combined_arms": {

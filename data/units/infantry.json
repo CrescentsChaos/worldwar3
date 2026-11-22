@@ -21,7 +21,8 @@
   "desc": "Infantry. Cheap frontline infantry. Weak against armor.",
   "ai_tier": 0.05,
   "drive": "foot",
-  "ammo": 120
+  "ammo": 120,
+  "weapon": "rifle"
  },
  "assault": {
   "name": "SCAR-H Assault",
@@ -45,7 +46,8 @@
   "desc": "Assault infantry. Fast SMG trooper. Deadly up close, short range.",
   "ai_tier": 0.12,
   "drive": "foot",
-  "ammo": 200
+  "ammo": 200,
+  "weapon": "carbine"
  },
  "bazooka": {
   "name": "Carl Gustaf Trooper",
@@ -78,7 +80,8 @@
   ],
   "ai_tier": 0.5,
   "drive": "foot",
-  "ammo": 6
+  "ammo": 6,
+  "weapon": "at_launcher"
  },
  "manpads": {
   "name": "Stinger AA Trooper",
@@ -102,7 +105,8 @@
   "desc": "Anti-air infantry. Shoulder-fired anti-air missiles.",
   "ai_tier": 0.4,
   "drive": "foot",
-  "ammo": 4
+  "ammo": 4,
+  "weapon": "aa_launcher"
  },
  "mg_gunner": {
   "name": "M240 Machine Gunner",
@@ -127,7 +131,8 @@
   "requires": "barracks",
   "ai_tier": 0.2,
   "drive": "foot",
-  "ammo": 300
+  "ammo": 300,
+  "weapon": "lmg"
  },
  "grenadier": {
   "name": "M320 Grenadier",
@@ -156,7 +161,8 @@
   "requires": "barracks",
   "ai_tier": 0.2,
   "drive": "foot",
-  "ammo": 22
+  "ammo": 22,
+  "weapon": "grenade_launcher"
  },
  "sniper": {
   "name": "M82 Barrett Sniper",
@@ -190,7 +196,9 @@
   "requires": "barracks",
   "ai_tier": 0.5,
   "drive": "foot",
-  "ammo": 18
+  "ammo": 18,
+  "weapon": "sniper",
+  "weapon_lock": true
  },
  "flamer": {
   "name": "M2 Flamethrower",
@@ -224,7 +232,9 @@
   "requires": "barracks",
   "ai_tier": 0.4,
   "drive": "foot",
-  "ammo": 150
+  "ammo": 150,
+  "weapon": "flamethrower",
+  "weapon_lock": true
  },
  "medic": {
   "name": "CLS Combat Medic",
@@ -255,7 +265,9 @@
   "requires": "barracks",
   "ai_weight": 0.5,
   "ai_tier": 0.1,
-  "drive": "foot"
+  "drive": "foot",
+  "weapon": "sidearm",
+  "weapon_lock": true
  },
  "engineer": {
   "name": "Combat Engineer",
@@ -288,7 +300,9 @@
   "requires": "barracks",
   "ai_weight": 0.5,
   "ai_tier": 0.1,
-  "drive": "foot"
+  "drive": "foot",
+  "weapon": "sidearm",
+  "weapon_lock": true
  },
  "commando": {
   "name": "Delta Force SOF",
@@ -314,7 +328,8 @@
   "requires": "tech",
   "ai_tier": 0.9,
   "drive": "foot",
-  "ammo": 160
+  "ammo": 160,
+  "weapon": "carbine"
  },
  "shotgunner": {
   "name": "Mossberg Breacher",
@@ -348,7 +363,8 @@
   ],
   "v5": 1,
   "drive": "foot",
-  "ammo": 50
+  "ammo": 50,
+  "weapon": "shotgun"
  },
  "marksman": {
   "name": "M110 Marksman",
@@ -383,7 +399,8 @@
   "requires": "barracks",
   "v5": 1,
   "drive": "foot",
-  "ammo": 40
+  "ammo": 40,
+  "weapon": "dmr"
  },
  "mortar_team": {
   "name": "M224 Mortar Team",
@@ -417,7 +434,9 @@
   "requires": "barracks",
   "v5": 1,
   "drive": "foot",
-  "ammo": 16
+  "ammo": 16,
+  "weapon": "mortar",
+  "weapon_lock": true
  },
  "javelin": {
   "name": "FGM-148 Javelin Team",
@@ -454,7 +473,8 @@
   "requires": "barracks",
   "v5": 1,
   "drive": "foot",
-  "ammo": 4
+  "ammo": 4,
+  "weapon": "atgm_launcher"
  },
  "riot_trooper": {
   "name": "Heavy Assault Trooper",
@@ -484,7 +504,9 @@
   "requires": "barracks",
   "v5": 1,
   "drive": "foot",
-  "ammo": 90
+  "ammo": 90,
+  "weapon": "shotgun",
+  "weapon_lock": true
  },
  "sapper": {
   "name": "Combat Sapper",
@@ -513,7 +535,9 @@
   "requires": "barracks",
   "v5": 1,
   "drive": "foot",
-  "ammo": 40
+  "ammo": 40,
+  "weapon": "smg",
+  "weapon_lock": true
  },
  "officer": {
   "name": "Squad Commander",
@@ -544,7 +568,9 @@
   "requires": "barracks",
   "v5": 1,
   "drive": "foot",
-  "ammo": 90
+  "ammo": 90,
+  "weapon": "sidearm",
+  "weapon_lock": true
  },
  "k9": {
   "name": "K9 Demolition Dog",
@@ -577,6 +603,8 @@
   },
   "v5": 1,
   "drive": "foot",
-  "ammo": 1
+  "ammo": 1,
+  "weapon": "bite",
+  "weapon_lock": true
  }
 }

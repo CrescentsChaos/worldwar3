@@ -30,12 +30,15 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
-func _bar(rect: Rect2, frac: float, col: Color) -> void:
+func _bar(rect: Rect2, frac: float, col: Color, ghost: float = -1.0) -> void:
 	var back := MilTheme.box(Color(0, 0, 0, 0.45), Color(0, 0, 0, 0), 0, 0, 0, 3)
 	draw_style_box(back, rect)
+	if ghost > frac + 0.002:
+		draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x * clampf(ghost, 0.0, 1.0), rect.size.y), Color(1.0, 0.95, 0.85, 0.5))
 	if frac > 0.01:
 		var fill := MilTheme.box(col, Color(0, 0, 0, 0), 0, 0, 0, 3)
 		draw_style_box(fill, Rect2(rect.position, Vector2(maxf(rect.size.x * clampf(frac, 0.0, 1.0), 6.0), rect.size.y)))
+		draw_rect(Rect2(rect.position, Vector2(maxf(rect.size.x * clampf(frac, 0.0, 1.0), 6.0), 2.0)), Color(1, 1, 1, 0.2))
 
 
 func _draw() -> void:
@@ -70,12 +73,20 @@ func _draw_single(c, font: Font, bold: Font, mono: Font, w: float) -> void:
 	var sub: String = c.drive.to_upper() if c.kind == "unit" else str(c.kind).to_upper()
 	if c.kind == "unit" and c.speed_known():
 		sub += "   ROAD %d   OFF-ROAD %d" % [int(c.road_speed()), int(c.off_speed())]
+		if c._phys:
+			sub += "   NOW %d" % int(c.fwd)
+			if c.cls == "infantry":
+				sub += "   STAMINA %d%%" % int(c.stamina * 100.0)
 	draw_string(font, Vector2(94, 46), sub, HORIZONTAL_ALIGNMENT_LEFT, w - 106.0, 10, MilTheme.DIM)
 	var y := 70.0
 	var hp_f: float = c.hp / maxf(c.max_hp, 1.0)
-	_bar(Rect2(12, y, w - 24.0, 8), hp_f, MilTheme.GOOD if hp_f > 0.5 else (MilTheme.WARN if hp_f > 0.25 else MilTheme.BAD))
-	draw_string(mono, Vector2(12, y + 22), "HEALTH  %d / %d" % [int(c.hp), int(c.max_hp)], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, MilTheme.DIM)
-	y += 30.0
+	_bar(Rect2(12, y, w - 24.0, 9), hp_f, Combatant.hp_color(hp_f), c.ghost_hp / maxf(c.max_hp, 1.0))
+	draw_string(mono, Vector2(12, y + 23), "HEALTH  %d / %d%s" % [int(c.hp), int(c.max_hp), ("   ARMOUR %d" % int(c.armor)) if c.armor > 0.0 else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, MilTheme.DIM)
+	y += 31.0
+	if c.weapon_id != "":
+		var wd: Dictionary = c.weapon_data()
+		draw_string(mono, Vector2(12, y + 9), "WEAPON  %s" % str(wd.get("name", c.weapon_id)), HORIZONTAL_ALIGNMENT_LEFT, w - 24.0, 10, MilTheme.AMBER)
+		y += 18.0
 	if c.ammo_max >= 0.0:
 		var af: float = c.ammo_frac()
 		_bar(Rect2(12, y, w - 24.0, 8), af, MilTheme.GOLD if af > 0.25 else MilTheme.BAD)
@@ -111,6 +122,10 @@ func _hints(c) -> String:
 	if c.seats > 0 and c.kind == "unit":
 		parts.append("U dismount")
 		parts.append("G drop-off")
+	if c.supply_max >= 150.0 and c.kind == "unit":
+		parts.append("Y drop crate")
+	if c.can_swap_weapon():
+		parts.append("K weapon")
 	var pa: String = c.primary_active()
 	if pa != "" and c.can_use(pa):
 		parts.append("Z %s" % Abilities.ability_name(pa))
@@ -160,7 +175,7 @@ func _draw_group(sel: Array, font: Font, bold: Font, mono: Font, w: float) -> vo
 		var pa: String = c.primary_active()
 		if pa != "" and c.can_use(pa):
 			ab[pa] = int(ab.get(pa, 0)) + 1
-	var hint := "RMB move   T attack-move   X hold"
+	var hint := "RMB move   T attack-move   X hold   K weapon"
 	for pa in ab:
 		hint += "   Z %s x%d" % [Abilities.ability_name(str(pa)), int(ab[pa])]
 	draw_string(font, Vector2(14, size.y - 10.0), hint, HORIZONTAL_ALIGNMENT_LEFT, w - 28.0, 10, MilTheme.DIM)

@@ -87,7 +87,12 @@
   "hypersonic": "Kh-47M2 Kinzhal",
   "tactical_nuke": "9M723 Nuclear Warhead",
   "nuke": "RS-24 Yars ICBM",
-  "mega_nuke": "RS-28 Sarmat ICBM"
+  "mega_nuke": "RS-28 Sarmat ICBM",
+  "landing_craft": "BK-16 Landing Boat",
+  "transport_ship": "Ropucha-class LST",
+  "supply_ship": "Akademik Pashin Oiler",
+  "cargo_plane": "Il-76MD Candid",
+  "heavy_heli": "Mi-26 Halo"
  },
  "strategies": {
   "missile_doctrine": {

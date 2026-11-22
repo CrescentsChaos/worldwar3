@@ -24,6 +24,7 @@ capital to win. Wrecking the enemy's infrastructure cripples their economy and w
 | Right-click / `Esc` | Cancel selection / pause + save menu |
 | `F5` / `F9` | Quick-save / quick-load (slot 1) |
 | `F10` | Reload sprites while running |
+| `Tab` / click the clock | Battle report (scoreboard) |
 | `1x 2x 3x` | Game speed |
 
 ## Your country
@@ -318,3 +319,8 @@ EXPORT CHECKLIST writes user://asset_checklist.csv with every asset id and wheth
 Fonts: user://fonts/ui.ttf, bold.ttf, mono.ttf (restart or reopen screens to apply).
 
 Keys added: **R** rotate, **Z** ability, **M** radio mute, **Space** jump to last radio report, **Enter** start battle (prep), **Del** sell (prep).
+
+
+## v9: weapons, naval / air transport, airdrops, modding guide
+See CHANGES_v9.md. New keys: **K** change weapon (infantry at a supply point), **Y** drop a supply crate, **G + click** also lands boats on a shore and sends cargo planes on an airdrop run.
+Adding nations, armies and units: **MODDING_GUIDE.md** (`python3 tools/new_army.py`, `python3 tools/check_data.py`).

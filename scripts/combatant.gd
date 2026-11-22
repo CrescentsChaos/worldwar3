@@ -114,6 +114,42 @@ var _tint := Color.WHITE
 var _last_mod := Color(-1, -1, -1, -1)
 var _drawn_mark := false
 var _drawn_ammo := -1
+# --- v9: weapons, airdrops, naval transport, health bar polish
+var base_def: Dictionary = {}   # the unmodified definition (`def` is rebuilt when an infantry unit swaps its weapon)
+var weapon_id := ""             # infantry: the weapon this soldier carries (data/weapons.json)
+var ghost_hp := -1.0            # trailing "damage just taken" part of the health bar
+var ghost_wait := 0.0
+var life_age := 0.0             # supply crates: seconds since they landed
+var drop_active := false        # cargo plane: flying a drop run
+var drop_zone := Vector2.ZERO
+var drop_t := 0.0
+var drop_left := 0              # paratroopers still to jump on this pass
+var drop_crate_due := false
+var _pf: Dictionary = {}        # firepower the passengers add (see passenger_fire)
+var _pf_n := -1
+var _dock := Vector2(-9999.0, -9999.0)   # nearest land to a ship (where infantry walk to board it)
+var _dock_t := 0.0
+# --- v10: movement physics (vehicles and soldiers), vehicle abilities, flags
+var fwd := 0.0                  # current forward speed of a ground unit (px/s, terrain already applied)
+var hull := 0.0                 # heading of a ground unit's body (radians)
+var _mp: Dictionary = {}        # movement profile (see motion.gd)
+var _phys := false              # ground unit that uses the physics model (vehicles + soldiers)
+var _mover := false             # a move command was issued this frame
+var _idle_t := 9.0              # seconds since the last move command
+var _still := 0.0               # seconds spent standing still (weapon teams need it to set up)
+var stamina := 1.0              # soldiers: sprinting drains it
+var _winded := false            # soldiers: out of breath, walking until they recover
+var gait := 0.0                 # soldiers: step phase (bob)
+var _pose := 1.0                # soldiers: body scale (smaller when kneeling / prone)
+var pace_k := 1.0               # personal walking speed factor, so a squad never marches in lockstep
+var amphib_veh := false         # can swim rivers
+var aps_t := 0.0                # active protection recharge
+var scoot_t := 0.0              # shoot & scoot: seconds left driving away from the firing point
+var scoot_dir := Vector2.ZERO
+var _scoot_n := 0
+var _halt_fire := false         # must (almost) stop to shoot
+var _setup_need := 0.0          # seconds standing still before the weapon can fire
+var _flag_pole: Node2D = null
 
 
 func setup(p_battle, p_kind: String, p_id: String, p_def: Dictionary, p_team: int) -> void:
@@ -121,6 +157,7 @@ func setup(p_battle, p_kind: String, p_id: String, p_def: Dictionary, p_team: in
 	kind = p_kind
 	id = p_id
 	def = p_def
+	base_def = p_def
 	team = p_team
 	max_hp = float(def.get("hp", 100))
 	hp = max_hp
@@ -161,6 +198,17 @@ func setup(p_battle, p_kind: String, p_id: String, p_def: Dictionary, p_team: in
 	if kind == "unit":
 		_spd_mult = float(GameData.settings.get("move_speed_mult", 1.0))
 	lay_t = float(def.get("lay_every", 12.0)) * randf_range(0.3, 1.0)
+	_init_weapon()
+	ghost_hp = hp
+	hull = desired_angle
+	pace_k = randf_range(0.94, 1.06)
+	amphib_veh = abilities.has("amphibious")
+	_phys = kind == "unit" and layer == "ground" and domain == "land" and _speed() > 0.0 \
+		and not bool(def.get("kamikaze", false)) and not bool(def.get("strafe", false))
+	if _phys:
+		_mp = Motion.profile(drive, def, id)
+		_halt_fire = Motion.halt_to_fire(def, abilities)
+		_setup_need = Motion.setup_time(def, id)
 
 
 func _derive_cls() -> String:
@@ -216,6 +264,12 @@ func _ready() -> void:
 	overlay.owner_c = self
 	add_child(overlay)
 	build_sprite()
+	if kind == "base":
+		var fp := FlagPole.new()
+		fp.owner_c = self
+		fp.position = Vector2(radius * 0.40, -radius * 0.95 - 82.0)
+		add_child(fp)
+		_flag_pole = fp
 
 
 func build_sprite() -> void:
@@ -272,7 +326,10 @@ func _process(delta: float) -> void:
 		retarget_t = 0.22 + randf() * 0.12
 		_acquire()
 		_compute_push()
+	_mover = false
 	_act(delta)
+	if _phys:
+		_post_move(delta)
 	_traffic(delta)
 	_tick_special(delta)
 	_tick_abilities(delta)
@@ -294,10 +351,28 @@ func _process(delta: float) -> void:
 				sprite.rotation = heading             # ships turn through their own heading (see _ship_move)
 			else:
 				sprite.rotation = lerp_angle(sprite.rotation, desired_angle, minf(1.0, delta * 9.0))
+		if _phys and cls == "infantry":
+			_infantry_pose(delta)
 		if shadow != null:
 			shadow.rotation = sprite.rotation
 			shadow.scale = sprite.scale
+	_tick_ghost(delta)
 	_maybe_redraw()
+
+
+## The pale "damage just taken" part of the health bar drains slowly toward the real value.
+func _tick_ghost(delta: float) -> void:
+	if ghost_hp < 0.0:
+		ghost_hp = hp
+	if ghost_hp > hp + 0.5:
+		if ghost_wait > 0.0:
+			ghost_wait -= delta
+			return
+		ghost_hp = maxf(hp, ghost_hp - max_hp * 0.30 * delta)
+		if overlay != null:
+			overlay.queue_redraw()
+	elif ghost_hp != hp:
+		ghost_hp = hp
 
 
 ## Units only redraw when something visible changed (hp, selection line, wake, ammo pip...), not every frame.
@@ -458,10 +533,10 @@ func _update_goal() -> void:
 		goal_pos = supply_spot
 		return
 	if order == "board":
-		goal_pos = position if board_target == null or not is_instance_valid(board_target) else board_target.position
+		goal_pos = position if board_target == null or not is_instance_valid(board_target) else (board_target.dock_spot(position) if board_target.domain == "water" else board_target.position)
 		return
 	if is_logistics():
-		goal_pos = _truck_goal()
+		goal_pos = _fleet_supply_goal() if domain == "water" else _truck_goal()
 		return
 	if is_transport():
 		goal_pos = _transport_goal()
@@ -564,10 +639,10 @@ func _act(delta: float) -> void:
 			order = "auto" if (team == 1 or (battle != null and battle.stance == "assault")) else "hold"
 			return
 		var bd := position.distance_to(board_target.position)
-		if bd <= radius + board_target.radius + float(GameData.logi("transport", "board_range", 26.0)):
+		if bd <= radius + board_target.radius + board_target.board_reach():
 			board_target.load_passenger(self)
 			return
-		_move_toward(board_target.position, speed, delta)
+		_move_toward(board_target.dock_spot(position) if board_target.domain == "water" else board_target.position, speed, delta)
 		return
 	if resupplying and speed > 0.0 and layer != "air":
 		if position.distance_to(supply_spot) > 70.0:
@@ -585,6 +660,10 @@ func _act(delta: float) -> void:
 			if position.distance_to(target.position) - target.radius <= rng:
 				_try_fire()
 		return
+	if scoot_t > 0.0 and speed > 0.0:
+		scoot_t -= delta                    # shoot & scoot: drive away from the firing point, no shooting meanwhile
+		_move_toward(position + scoot_dir * 220.0, speed, delta)
+		return
 	if order == "move" and speed > 0.0:
 		if position.distance_to(order_pos) < _arrive_radius(22.0):
 			order = "hold"
@@ -592,7 +671,7 @@ func _act(delta: float) -> void:
 				drop_set = false
 				unload_all()
 		else:
-			_move_toward(order_pos, speed, delta)
+			_move_toward(order_pos, speed, delta, true)
 		if target != null and is_instance_valid(target) and not target.dead:
 			_try_fire()
 		return
@@ -743,7 +822,7 @@ func _do_heal(dt: float) -> void:
 		c.hp = minf(c.max_hp, c.hp + amount)
 
 
-func _move_toward(pos: Vector2, speed: float, delta: float) -> void:
+func _move_toward(pos: Vector2, speed: float, delta: float, brake: bool = false) -> void:
 	var goal := _steer(pos, delta)
 	var dir := goal - position
 	if dir.length() < 2.0:
@@ -751,10 +830,123 @@ func _move_toward(pos: Vector2, speed: float, delta: float) -> void:
 	if domain == "water" or domain == "sub":
 		_ship_move(goal, speed, delta)
 		return
+	if _phys:
+		_mover = true
+		_drive(dir, speed, delta, pos if brake else Vector2(-99999.0, -99999.0))
+		return
 	dir = dir.normalized()
 	desired_angle = dir.angle()
 	vel = dir * speed * _terrain_speed() * (slow_m if slow_t > 0.0 else 1.0) + push
 	_apply_move(vel * delta)
+
+
+# ------------------------------------------------------------ v10: movement physics
+
+## Vehicles accelerate, brake and steer with a limited turn rate (tracked ones pivot on the spot, wheeled ones need
+## room to swing round); soldiers jog, tire, bound when an enemy is close and set heavy weapons up before firing.
+func _drive(dir: Vector2, top: float, delta: float, brake_to: Vector2) -> void:
+	var foot := cls == "infantry"
+	if _idle_t > 0.35 and fwd < 4.0 and sprite != null and rotates:
+		hull = sprite.rotation              # start turning from wherever it was aiming
+	var want := dir.angle()
+	var err := angle_difference(hull, want)
+	var aerr := absf(err)
+	var spd := top * _terrain_speed() * (slow_m if slow_t > 0.0 else 1.0)
+	var pivot := float(_mp.get("pivot", 0.0))
+	if foot:
+		spd *= _gait_mult(delta)
+		spd *= clampf(1.0 - (aerr - 1.4) / 1.8, 0.4, 1.0)
+	elif pivot > 0.0:
+		spd *= clampf(1.0 - (aerr - 0.4) / 0.9, 0.0, 1.0)       # turn on the spot first
+	else:
+		spd *= clampf(1.0 - (aerr - 0.3) / 1.5, 0.25, 1.0)      # creep round in an arc
+	var dec := top / maxf(float(_mp.get("brake", 1.0)), 0.05)
+	if brake_to.x > -90000.0:
+		var dist := position.distance_to(brake_to)
+		spd = minf(spd, maxf(sqrt(2.0 * dec * maxf(dist - 16.0, 0.0)), top * 0.15))
+	var acc := top / maxf(float(_mp.get("accel", 2.0)), 0.05)
+	if fwd < spd:
+		fwd = minf(spd, fwd + acc * delta)
+	else:
+		fwd = maxf(spd, fwd - dec * delta)
+	var sp_frac := clampf(fwd / maxf(top, 1.0), 0.0, 1.0)
+	var turn := float(_mp.get("turn", 1.5))
+	var rate := turn * clampf(sp_frac * 3.5, 0.0, 1.0)          # a wheeled vehicle can only steer while rolling
+	if pivot > 0.0:
+		rate = lerpf(pivot, turn, sp_frac)
+	hull = wrapf(hull + clampf(err, -rate * delta, rate * delta), -PI, PI)
+	desired_angle = hull
+	var v := Vector2.from_angle(hull) * fwd
+	if foot and not _sprint_hot():
+		# nobody walks a laser-straight line: a slow personal weave
+		var wv := sin(float(Time.get_ticks_msec()) * 0.0009 + float(get_instance_id() % 97)) * fwd * 0.07
+		v += Vector2.from_angle(hull + PI * 0.5) * wv
+	vel = v + push
+	_apply_move(vel * delta)
+
+
+## Speed factor of a soldier: walk, tactical sprint when no enemy is near, bound under fire, winded when tired.
+func _gait_mult(delta: float) -> float:
+	var run_k := float(def.get("run_mult", 1.12 if Motion.HEAVY_FOOT.has(id) else 1.3))
+	if _sprint_hot():
+		stamina = minf(1.0, stamina + delta * 0.10)
+		return 0.64 * pace_k                    # bounding / crouched advance
+	if _winded:
+		stamina = minf(1.0, stamina + delta * 0.07)
+		if stamina > 0.45:
+			_winded = false
+		return 0.8 * pace_k
+	stamina = maxf(0.0, stamina - delta * 0.085)
+	if stamina <= 0.04:
+		_winded = true
+	return run_k * pace_k
+
+
+## True while the soldier is "in contact": an enemy within about twice weapon range, or it was just hit / suppressed.
+func _sprint_hot() -> bool:
+	if flash > 0.0 or slow_t > 0.0:
+		return true
+	if target != null and is_instance_valid(target) and not target.dead:
+		return position.distance_to(target.position) - target.radius < maxf(_range() * 1.9, 210.0)
+	return false
+
+
+## Called every frame for physics units after _act(): a unit that was not told to move rolls to a stop instead of halting dead.
+func _post_move(delta: float) -> void:
+	if _mover:
+		_idle_t = 0.0
+		_still = 0.0
+		return
+	_idle_t += delta
+	if fwd > 0.0:
+		var top := maxf(_speed(), 1.0)
+		fwd = maxf(0.0, fwd - top / maxf(float(_mp.get("brake", 1.0)), 0.05) * delta)
+		if fwd < 1.5:
+			fwd = 0.0
+		else:
+			vel = Vector2.from_angle(hull) * fwd
+			_apply_move(vel * delta, false)
+	if fwd <= 0.0:
+		_still += delta
+		if cls == "infantry" and not _winded:
+			stamina = minf(1.0, stamina + delta * 0.16)
+	else:
+		_still = 0.0
+
+
+## Soldiers bob while they run, drop to a crouch / prone when they stand and fight, and lean into a sprint.
+func _infantry_pose(delta: float) -> void:
+	var top := maxf(_speed(), 1.0)
+	var s := 1.0
+	if fwd > 4.0:
+		gait += fwd * delta * 0.17
+		s = 1.0 + sin(gait) * 0.045 * clampf(fwd / top, 0.0, 1.4)
+		if not _winded and fwd > top * 0.9 and not _sprint_hot():
+			s += 0.03
+	elif _still > 0.9 and (target != null or dug_in):
+		s = 0.88                                 # kneeling / prone behind the sights
+	_pose = lerpf(_pose, s, minf(1.0, delta * 9.0))
+	sprite.scale = _base_scale * _pose
 
 
 ## 0 = head straight for the goal. Otherwise the path level for Water.find_path():
@@ -764,7 +956,7 @@ func _path_level() -> int:
 		return draft
 	if domain == "amphib" or layer == "air" or _speed() <= 0.0:
 		return 0
-	return 5 if cls == "infantry" else 4
+	return 5 if (cls == "infantry" or amphib_veh) else 4
 
 
 ## The point to head for right now: the goal itself, or the next waypoint of a detour / sea route.
@@ -781,7 +973,7 @@ func _steer(goal: Vector2, delta: float) -> Vector2:
 		if level <= 3 or not Water.line_clear(position, goal, level):
 			path = Water.find_path(position, goal, level)
 		# convoys: long trips take the roads when that is clearly faster than driving cross-country
-		if level == 4 and road_mult > 1.3 and position.distance_to(goal) > 520.0:
+		if level >= 4 and road_mult > 1.3 and position.distance_to(goal) > 520.0:
 			var rp := RoadNet.route(position, goal, road_mult / maxf(off_mult, 0.1))
 			if rp.size() > 1:
 				path = _road_path(rp, goal)
@@ -816,7 +1008,7 @@ func _terrain_speed() -> float:
 		"land":
 			if layer == "air":
 				return 1.0
-			var tm := Water.speed_mult(position, cls == "infantry")
+			var tm := Water.speed_mult(position, cls == "infantry" or amphib_veh)
 			if RoadNet.on_road(position):
 				return tm * road_mult
 			return tm * off_mult
@@ -833,7 +1025,7 @@ func _can_stand(p: Vector2) -> bool:
 			return true
 	if layer == "air":
 		return true
-	return Water.land_ok(p, cls == "infantry")
+	return Water.land_ok(p, cls == "infantry" or amphib_veh)
 
 
 ## Moves by `step`, sliding along shores and river banks instead of entering forbidden terrain.
@@ -1056,21 +1248,33 @@ func _try_fire() -> void:
 	var d := position.distance_to(target.position) - target.radius
 	if d > _range() + 4.0:
 		return
+	if _phys:
+		if _halt_fire and fwd > maxf(_speed() * 0.22, 6.0):
+			return                                   # no gun stabiliser / heavy launcher: has to stop to shoot
+		if _setup_need > 0.0 and _still < _setup_need:
+			return                                   # machine guns, mortars, snipers: weapon not set up yet
 	if ammo_max >= 0.0:
 		if ammo < 1.0:
 			return
 		ammo -= 1.0
 	cooldown_t = float(def.get("cooldown", 1.0)) * randf_range(0.95, 1.08)
 	reveal_t = 2.5
-	if target.cls == "infantry" and abilities.has("suppress"):
+	if target.cls == "infantry" and (abilities.has("suppress") or bool(def.get("suppress", false))):
 		target.slow_m = 0.5
 		target.slow_t = 0.9
 	if bool(def.get("kamikaze", false)):
 		_kamikaze()
 		return
-	if not def.get("strafe", false) and not is_fixed_wing():
-		desired_angle = (target.position - position).angle()
+	if not def.get("strafe", false) and not is_fixed_wing() and not (_phys and cls != "infantry" and fwd > 8.0):
+		desired_angle = (target.position - position).angle()      # a driving vehicle keeps its hull on course (turret implied)
+	var away := (position - target.position).normalized()
 	battle.fire_projectile(self, target)
+	if abilities.has("shoot_scoot"):
+		_scoot_n += 1
+		if _scoot_n >= (1 if id == "mlrs" else 3) and (team == 1 or order == "auto" or order == "attack_move"):
+			_scoot_n = 0
+			scoot_t = 3.2
+			scoot_dir = away
 
 
 func _kamikaze() -> void:
@@ -1108,6 +1312,8 @@ func can_use(id: String) -> bool:
 	if dead or not abilities.has(id) or not Abilities.is_active(id):
 		return false
 	if id == "unload" and passengers.is_empty():
+		return false
+	if id == "drop_crate" and supply < float(GameData.logi("airdrop", "crate_min", 150.0)):
 		return false
 	return float(ab_cd.get(id, 0.0)) <= 0.0
 
@@ -1147,7 +1353,31 @@ func use_ability(id: String) -> bool:
 		"unload":
 			if passengers.is_empty():
 				return false
-			unload_all()
+			if is_fixed_wing():
+				if parked or fl_mode == "takeoff":
+					return false
+				drop_zone = position
+				drop_active = true
+				_begin_drop()
+			elif unload_all() <= 0:
+				return false
+		"drop_crate":
+			var amt := minf(supply, float(GameData.logi("airdrop", "crate_supply", 250.0)))
+			if is_fixed_wing():
+				if parked or fl_mode == "takeoff":
+					return false
+				supply -= amt
+				battle.launch_airdrop(self, "crate", {"supply": amt}, position)
+			else:
+				var cp: Vector2 = battle.safe_landing(position + Vector2.from_angle(desired_angle) * (radius + 26.0))
+				if cp.x < -1000.0:
+					if team == 0 and battle.hud != null:
+						battle.hud.toast("No dry ground to leave a crate here")
+					return false
+				supply -= amt
+				battle.land_crate(team, cp, amt)
+				if team == 0:
+					Sfx.play("deploy", -8.0, 0.1)
 		_:
 			return false
 	ab_cd[id] = float(Abilities.INFO[id].get("cd", 20.0))
@@ -1157,6 +1387,8 @@ func use_ability(id: String) -> bool:
 func _tick_abilities(delta: float) -> void:
 	if reveal_t > 0.0:
 		reveal_t -= delta
+	if aps_t > 0.0:
+		aps_t -= delta
 	if mark_t > 0.0:
 		mark_t -= delta
 	if scout_wp_t > 0.0:
@@ -1169,7 +1401,7 @@ func _tick_abilities(delta: float) -> void:
 		still_t += delta
 	else:
 		still_t = 0.0
-	var want_dig := abilities.has("dig_in") and still_t >= 2.5
+	var want_dig := (abilities.has("dig_in") or abilities.has("hull_down")) and still_t >= 2.5
 	if want_dig != dug_in:
 		dug_in = want_dig
 		queue_redraw()
@@ -1343,7 +1575,8 @@ func order_board(t: Combatant) -> void:
 func load_passenger(c: Combatant) -> bool:
 	if c == null or c.dead or free_seats() <= 0 or c.kind != "unit" or c.cls != "infantry":
 		return false
-	passengers.append({"id": c.id, "hp": c.hp, "ammo": c.ammo})
+	passengers.append({"id": c.id, "hp": c.hp, "ammo": c.ammo, "wpn": c.weapon_id})
+	_pf_n = -1
 	cargo_loaded = true
 	c.silent_remove()
 	if overlay != null:
@@ -1351,6 +1584,23 @@ func load_passenger(c: Combatant) -> bool:
 	if team == 0:
 		Sfx.play("click", -9.0, 0.05)
 	return true
+
+
+## How close (beyond the two hulls) infantry must get to climb aboard. Boats board from the beach.
+func board_reach() -> float:
+	var dflt := float(GameData.logi("transport", "ship_board_range", 120.0)) if domain == "water" else float(GameData.logi("transport", "board_range", 26.0))
+	return float(def.get("board_range", dflt))
+
+
+## The land point infantry walk to when boarding a boat (nearest shore, refreshed once in a while).
+func dock_spot(from: Vector2) -> Vector2:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - _dock_t > 1.5 or _dock.x < -1000.0:
+		_dock_t = now
+		_dock = battle.landing_spot(position, 320.0)
+	if _dock.x < -1000.0:
+		return position
+	return _dock
 
 
 ## Removes a unit without death effects (it boarded a vehicle).
@@ -1362,31 +1612,43 @@ func silent_remove() -> void:
 	queue_free()
 
 
-## Puts every passenger on the ground around the vehicle. Returns how many got out.
+## Puts every passenger on the ground around the vehicle (boats and helicopters over water put them on the nearest shore).
+## Returns how many got out.
 func unload_all() -> int:
 	if passengers.is_empty() or battle == null:
 		return 0
 	var cap := int(GameData.settings.get("unit_cap", 90))
 	var remaining: Array = []
 	var n := 0
+	var wet := domain == "water" or domain == "sub" or (Water.kind_at(position) >= 2 and not Water.is_bridge(position))
+	var shore := Vector2(-9999.0, -9999.0)
+	if wet:
+		shore = battle.landing_spot(position, float(GameData.logi("transport", "landing_search", 480.0)))
+		if shore.x < -1000.0:
+			if team == 0 and battle.hud != null:
+				battle.hud.toast("No shore in reach: cannot land the troops here")
+			return 0
 	for p in passengers:
 		var pd: Dictionary = p
 		if battle.unit_count(team, false) >= cap:
 			remaining.append(pd)
 			continue
-		var off := Vector2.from_angle(randf() * TAU) * (radius + 16.0 + randf() * 12.0)
-		var u: Combatant = battle.spawn_entity("unit", str(pd.get("id", "rifleman")), team, position + off)
-		if u == null:
+		var spot := position + Vector2.from_angle(randf() * TAU) * (radius + 16.0 + randf() * 12.0)
+		if wet:
+			spot = shore + Vector2.from_angle(randf() * TAU) * (8.0 + randf() * 36.0)
+		spot = battle.safe_landing(spot)
+		if spot.x < -1000.0:
+			remaining.append(pd)
 			continue
-		var ph := float(pd.get("hp", -1.0))
-		if ph > 0.0:
-			u.hp = minf(u.max_hp, ph)
-		var pa := float(pd.get("ammo", -1.0))
-		if pa >= 0.0 and u.ammo_max >= 0.0:
-			u.ammo = minf(u.ammo_max, pa)
+		var u: Combatant = battle.spawn_entity("unit", str(pd.get("id", "rifleman")), team, spot)
+		if u == null:
+			remaining.append(pd)
+			continue
+		u.restore_from_passenger(pd)
 		u.board_cd = 6.0
 		n += 1
 	passengers = remaining
+	_pf_n = -1
 	cargo_loaded = not passengers.is_empty()
 	if n > 0 and team == 0:
 		Radio.say("dropoff", {"unit": self})
@@ -1395,25 +1657,142 @@ func unload_all() -> int:
 	return n
 
 
+## A soldier that just left a vehicle / parachute gets back his hit points, his weapon and his ammunition.
+func restore_from_passenger(pd: Dictionary) -> void:
+	var w := str(pd.get("wpn", ""))
+	if w != "" and w != weapon_id:
+		equip_weapon(w, false)
+	var ph := float(pd.get("hp", -1.0))
+	if ph > 0.0:
+		hp = minf(max_hp, ph)
+		ghost_hp = hp
+	var pa := float(pd.get("ammo", -1.0))
+	if pa >= 0.0 and ammo_max >= 0.0:
+		ammo = minf(ammo_max, pa)
+
+
 ## The vehicle is destroyed: some riders get out wounded, the rest die with it.
 func release_passengers_on_death() -> void:
 	if passengers.is_empty() or battle == null:
 		return
 	var chance := float(def.get("survive", GameData.logi("transport", "survive_chance", 0.55)))
-	if layer == "air":
+	if layer == "air" or flight == "heli":
 		chance = float(GameData.logi("transport", "heli_survive_chance", 0.12))
+	if is_fixed_wing():
+		chance = 0.0                                # nobody walks away from a transport plane that falls out of the sky
 	var cap := int(GameData.settings.get("unit_cap", 90))
 	for p in passengers:
 		var pd: Dictionary = p
 		if randf() > chance or battle.unit_count(team, false) >= cap:
 			continue
-		var u: Combatant = battle.spawn_entity("unit", str(pd.get("id", "rifleman")), team,
-			position + Vector2(randf_range(-24.0, 24.0), randf_range(-24.0, 24.0)))
+		var spot: Vector2 = battle.safe_landing(position + Vector2(randf_range(-24.0, 24.0), randf_range(-24.0, 24.0)))
+		if spot.x < -1000.0:
+			continue
+		var u: Combatant = battle.spawn_entity("unit", str(pd.get("id", "rifleman")), team, spot)
 		if u != null:
+			u.restore_from_passenger(pd)
 			u.hp = maxf(u.max_hp * 0.35, 1.0)
+			u.ghost_hp = u.hp
 			u.board_cd = 6.0
 	passengers = []
+	_pf_n = -1
 	cargo_loaded = false
+
+
+## Extra firepower the infantry riding inside add to the vehicle's own weapon (fire ports, hatches, door guns).
+func passenger_fire() -> Dictionary:
+	if passengers.size() == _pf_n and not _pf.is_empty():
+		return _pf
+	var dmg := 1.0
+	var pierce := 0.0
+	for p in passengers:
+		var pd: Dictionary = p
+		var wid := str(pd.get("wpn", ""))
+		if wid == "":
+			wid = str(GameData.get_def("unit", str(pd.get("id", ""))).get("weapon", ""))
+		var port: Dictionary = GameData.weapon(wid).get("port", {})
+		dmg += float(port.get("dmg", 0.0))
+		pierce = maxf(pierce, float(port.get("pierce", 0.0)))
+	_pf = {"dmg": minf(dmg, 1.0 + float(def.get("port_cap", 0.6))), "pierce": pierce}
+	_pf_n = passengers.size()
+	return _pf
+
+
+# ------------------------------------------------------------------ v9: infantry weapons
+
+func _init_weapon() -> void:
+	if kind != "unit" or cls != "infantry":
+		return
+	var native := str(base_def.get("weapon", ""))
+	if native == "" or GameData.weapon(native).is_empty():
+		return
+	weapon_id = native
+	_build_weapon_def(native)
+
+
+func weapon_data() -> Dictionary:
+	return GameData.weapon(weapon_id)
+
+
+func can_swap_weapon() -> bool:
+	if weapon_id == "" or bool(base_def.get("weapon_lock", false)):
+		return false
+	return bool(GameData.weapon(weapon_id).get("swap", false))
+
+
+## Gives the soldier a different weapon (resupply point kits). Damage, range, rate of fire, ammunition, targets and
+## bonuses all follow the weapon; the soldier keeps his own hit points, speed and army modifiers.
+func equip_weapon(wid: String, refill: bool = true) -> bool:
+	if weapon_id == "" or GameData.weapon(wid).is_empty():
+		return false
+	weapon_id = wid
+	_build_weapon_def(wid)
+	if refill and ammo_max >= 0.0:
+		ammo = ammo_max
+	_pf_n = -1
+	if overlay != null:
+		overlay.queue_redraw()
+	return true
+
+
+func _build_weapon_def(wid: String) -> void:
+	var w: Dictionary = GameData.weapon(wid)
+	var native_id := str(base_def.get("weapon", wid))
+	var nat: Dictionary = GameData.weapon(native_id)
+	var d: Dictionary = base_def.duplicate(true)
+	if wid == native_id:
+		# the soldier's own numbers stand; the weapon only fills in what the data left out
+		for k in ["vs", "prefer"]:
+			if not d.has(k) and w.has(k):
+				var v: Variant = w[k]
+				d[k] = v.duplicate(true) if (v is Dictionary or v is Array) else v
+		if not d.has("pierce") and float(w.get("pierce", 0.0)) > 0.0:
+			d["pierce"] = float(w["pierce"])
+	else:
+		var rd := maxf(float(nat.get("dmg", 1.0)), 0.01)
+		var rr := maxf(float(nat.get("rng", 1.0)), 0.01)
+		var rc := maxf(float(nat.get("cd", 1.0)), 0.01)
+		var ra := maxf(float(nat.get("ammo", 1.0)), 0.001)
+		d["damage"] = float(base_def.get("damage", 10.0)) * float(w.get("dmg", 1.0)) / rd
+		d["range"] = float(base_def.get("range", 100.0)) * float(w.get("rng", 1.0)) / rr
+		d["cooldown"] = maxf(float(base_def.get("cooldown", 1.0)) * float(w.get("cd", 1.0)) / rc, 0.05)
+		if base_def.has("ammo"):
+			d["ammo"] = maxf(1.0, roundf(float(base_def["ammo"]) * float(w.get("ammo", 1.0)) / ra))
+		for k2 in ["proj", "targets", "vs", "prefer", "splash", "pierce"]:
+			if w.has(k2):
+				var v2: Variant = w[k2]
+				d[k2] = v2.duplicate(true) if (v2 is Dictionary or v2 is Array) else v2
+			elif d.has(k2):
+				d.erase(k2)
+	if bool(w.get("suppress", false)):
+		d["suppress"] = true
+	elif d.has("suppress"):
+		d.erase("suppress")
+	def = d
+	if d.has("ammo") and ammo_max >= 0.0:
+		var frac := ammo_frac()
+		ammo_max = float(d["ammo"])
+		ammo = ammo_max * frac
 
 
 func _tick_logistics(delta: float) -> void:
@@ -1428,6 +1807,11 @@ func _tick_logistics(delta: float) -> void:
 	logi_t = dt
 	if parked:
 		return
+	if def.has("lifespan"):
+		life_age += dt
+		if life_age >= float(def["lifespan"]) or supply < 1.0:
+			silent_remove()
+			return
 	var srcs: Array = battle.supply_sources(team)
 	var supplied_now := false
 	# 1. receive ammunition from depots and supply trucks around us
@@ -1482,7 +1866,8 @@ func _tick_logistics(delta: float) -> void:
 	# 4. auto transports shuttle infantry; APCs dismount their squad when a fight starts
 	if order == "auto" and kind == "unit":
 		if is_transport():
-			_tick_transport(dt)
+			if not is_fixed_wing():
+				_tick_transport(dt)
 		elif not passengers.is_empty() and seats > 0 and not is_logistics():
 			if target != null and is_instance_valid(target) and not target.dead:
 				if position.distance_to(target.position) < _range() + 80.0:
@@ -1492,6 +1877,9 @@ func _tick_logistics(delta: float) -> void:
 func _tick_transport(dt: float) -> void:
 	var dism := float(GameData.logi("transport", "dismount_range", 330.0))
 	var wait := float(GameData.logi("transport", "wait_for_load", 18.0))
+	var boat := domain == "water"
+	if boat:
+		dism = 190.0
 	match tr_state:
 		"load":
 			load_wait -= dt
@@ -1511,20 +1899,71 @@ func _tick_transport(dt: float) -> void:
 						contact = true
 						break
 				if contact or position.distance_to(goal_pos) < dism:
-					unload_all()
-					tr_state = "return"
+					var landed := unload_all()
+					if landed > 0 or passengers.is_empty() or not boat:
+						tr_state = "return"
 		"return":
-			if position.distance_to(battle.base_pos(team)) < 460.0:
+			if boat:
+				if position.distance_to(_transport_goal()) < 220.0:
+					tr_state = "load"
+					load_wait = wait
+			elif position.distance_to(battle.base_pos(team)) < 460.0:
 				tr_state = "load"
 				load_wait = wait
 
 
 func _transport_goal() -> Vector2:
+	if domain == "water":
+		match tr_state:
+			"go":
+				return battle.naval_goal(team, position, 420.0, draft)
+			"return":
+				var wp := Water.nearest_water(battle.base_pos(team), draft)
+				return wp if wp.x > -1000.0 else position
+		return position
 	match tr_state:
 		"go":
 			return battle.objective_for(team, position, layer == "ground" and domain == "land" and str(def.get("role", "")) != "artillery")
 		"return":
 			return battle.base_pos(team) + Vector2(260.0 if team == 0 else -260.0, 0.0)
+	return position
+
+
+## Supply ships: go back to a port when empty, otherwise sail to the friendly ship that is running low, else stay with the fleet.
+func _fleet_supply_goal() -> Vector2:
+	var depot: Combatant = null
+	var depot_d := INF
+	for sn in battle.supply_sources(team):
+		var d := sn as Combatant
+		if d == null or d == self or not d.is_depot() or d.dead or d.layer == "air":
+			continue
+		var dd := position.distance_to(d.position)
+		if dd < depot_d:
+			depot_d = dd
+			depot = d
+	if supply < supply_max * 0.2 and depot != null:
+		var wp0 := Water.nearest_water(depot.position, draft)
+		if wp0.x > -1000.0:
+			return wp0
+	var needy: Combatant = null
+	var nd := INF
+	for n in get_tree().get_nodes_in_group("team%d" % team):
+		var c := n as Combatant
+		if c == null or c == self or c.dead or c.kind != "unit" or c.domain != "water" or c._speed() <= 0.0:
+			continue
+		if c.is_logistics() or c.is_transport():
+			continue
+		if c.ammo_max >= 0.0 and c.ammo_frac() < 0.6:
+			var d2 := position.distance_to(c.position)
+			if d2 < nd:
+				nd = d2
+				needy = c
+	if needy != null and supply > 40.0:
+		return needy.position
+	if depot != null and supply < supply_max * 0.85:
+		var wp1 := Water.nearest_water(depot.position, draft)
+		if wp1.x > -1000.0:
+			return wp1
 	return position
 
 
@@ -1584,6 +2023,9 @@ func _begin_takeoff() -> void:
 
 
 func _tick_parked(delta: float) -> void:
+	if flight == "cargo":
+		_tick_cargo_parked(delta)
+		return
 	rearm_left -= delta
 	hp = minf(max_hp, hp + max_hp * 0.08 * delta)
 	if rearm_left <= 0.0:
@@ -1648,6 +2090,9 @@ func _fly(delta: float, top: float) -> void:
 			aim = position + Vector2.from_angle(heading) * 600.0
 			if fl_t <= 0.0:
 				fl_mode = "ingress"
+		"drop":
+			aim = position + Vector2.from_angle(heading) * 600.0
+			_tick_drop(delta)
 		_:
 			var ordered := order == "move" or order == "attack_move" or order == "hold"
 			if flight == "orbit":
@@ -1660,6 +2105,8 @@ func _fly(delta: float, top: float) -> void:
 						aim = tp + Vector2.from_angle(off.angle() + 0.6) * turn_r
 				else:
 					aim = _loiter_aim(_air_goal(ordered), turn_r)
+			elif flight == "cargo":
+				aim = _cargo_aim(ordered, turn_r)
 			elif flight == "bomber":
 				aim = _air_goal(ordered)
 				var tov := aim - position
@@ -1707,6 +2154,88 @@ func _fly(delta: float, top: float) -> void:
 			_try_fire()
 
 
+## Cargo plane: straight run-in over the drop zone (re-attempted from a long final if it overshoots), then the stick is released.
+func _cargo_aim(ordered: bool, turn_r: float) -> Vector2:
+	var crate_min := float(GameData.logi("airdrop", "crate_min", 150.0))
+	if passengers.is_empty() and supply < crate_min:
+		fl_mode = "rtb"
+		fl_goal = battle.rearm_point(team, position)
+		fl_t = 0.0
+		drop_active = false
+		order = "auto"
+		return fl_goal
+	if not drop_active:
+		drop_zone = order_pos if ordered else battle.airdrop_zone(team, position)
+		drop_active = true
+	var to := drop_zone - position
+	if to.length() < 90.0:
+		_begin_drop()
+		return position + Vector2.from_angle(heading) * 600.0
+	var past := absf(angle_difference(heading, to.angle())) > deg_to_rad(100.0) and to.length() < turn_r * 2.2
+	if past:
+		fl_mode = "extend"
+		fl_t = turn_r * 2.4 / maxf(fspeed, 60.0)
+	return drop_zone
+
+
+func _begin_drop() -> void:
+	fl_mode = "drop"
+	drop_t = 0.0
+	drop_left = passengers.size()
+	drop_crate_due = supply >= float(GameData.logi("airdrop", "crate_min", 150.0))
+	if team == 0:
+		Radio.say("airdrop_go", {"unit": self})
+
+
+func _tick_drop(delta: float) -> void:
+	drop_t -= delta
+	if drop_crate_due:
+		drop_crate_due = false
+		var amt := minf(supply, float(GameData.logi("airdrop", "crate_supply", 250.0)))
+		supply -= amt
+		battle.launch_airdrop(self, "crate", {"supply": amt}, position)
+	if drop_t > 0.0:
+		return
+	if not passengers.is_empty() and drop_left > 0:
+		var pd: Dictionary = passengers.pop_front()
+		drop_left -= 1
+		drop_t = float(GameData.logi("airdrop", "stick_gap", 0.2))
+		_pf_n = -1
+		battle.launch_airdrop(self, "para", pd, position)
+		if overlay != null:
+			overlay.queue_redraw()
+		return
+	drop_active = false
+	cargo_loaded = not passengers.is_empty()
+	order = "auto"
+	fl_mode = "rtb"
+	fl_goal = battle.rearm_point(team, position)
+	fl_t = 0.0
+
+
+## Parked cargo planes restock crates and wait for infantry to climb aboard before the next sortie.
+func _tick_cargo_parked(delta: float) -> void:
+	rearm_left -= delta
+	hp = minf(max_hp, hp + max_hp * 0.08 * delta)
+	supply = minf(supply_max, supply + float(def.get("supply_rate", 40.0)) * delta)
+	load_wait -= delta
+	if load_wait <= 0.0:
+		load_wait = 1.0
+		battle.recruit_riders(self)
+	if rearm_left > 0.0:
+		return
+	var has_load := not passengers.is_empty() or supply >= float(GameData.logi("airdrop", "crate_min", 150.0))
+	var filled := passengers.size() >= int(ceil(float(seats) * 0.5))
+	if has_load and (filled or rearm_left <= -20.0):
+		parked = false
+		modulate.a = 1.0
+		hp = max_hp
+		drop_active = false
+		_begin_takeoff()
+		if overlay != null:
+			overlay.queue_redraw()
+
+
 func _air_goal(ordered: bool) -> Vector2:
 	if ordered:
 		return order_pos
@@ -1729,11 +2258,22 @@ func take_damage(amount: float, source_team: int, pierce: float = 0.0) -> void:
 		return
 	if mark_t > 0.0:
 		amount *= 1.25
-	var eff_armor := maxf(armor + (3.0 if dug_in else 0.0) - pierce, 0.0)
+	if aps_t <= 0.0 and kind == "unit" and pierce >= 8.0 and amount <= 220.0 and abilities.has("aps"):
+		aps_t = 12.0                            # hard-kill: the incoming missile / rocket is shot down
+		flash = 0.6
+		if battle != null:
+			battle.spawn_explosion(position + Vector2.from_angle(desired_angle) * (radius + 12.0), 22.0, false, 0.35)
+			if team == 0 and battle.hud != null:
+				battle.hud.toast("%s: active protection intercepted a missile" % str(def.get("name", id)))
+		return
+	var eff_armor := maxf(armor + ((4.0 if abilities.has("hull_down") else 3.0) if dug_in else 0.0) - pierce, 0.0)
 	var dmg := maxf(amount * 0.2, amount - eff_armor)
 	if dug_in:
 		dmg *= 0.8
+	if source_team >= 0 and source_team != team and battle != null:
+		battle.note_damage(source_team, minf(dmg, maxf(hp, 0.0)))
 	hp -= dmg
+	ghost_wait = 0.4
 	flash = 1.0
 	if team == 0 and hp > 0.0 and battle != null:
 		battle.note_hit(self)
@@ -1757,13 +2297,14 @@ func to_dict() -> Dictionary:
 		"hp": hp, "cd": cooldown_t, "rot": desired_angle, "sdir": strafe_dir, "lane": lane_y, "st": spawn_t,
 		"ord": order, "ox": order_pos.x, "oy": order_pos.y,
 		"face": facing, "cl": cargo_loaded, "pb": prep_bought, "exp": explored,
-		"am": ammo, "sup": supply, "ps": passengers, "hd": heading, "fm": fl_mode, "pk": parked, "rl": rearm_left, "tr": tr_state}
+		"am": ammo, "sup": supply, "ps": passengers, "hd": heading, "fm": fl_mode, "pk": parked, "rl": rearm_left, "tr": tr_state, "wp": weapon_id}
 
 
 func from_dict(d: Dictionary) -> void:
 	hp = float(d.get("hp", hp))
 	cooldown_t = float(d.get("cd", 0.0))
 	desired_angle = float(d.get("rot", desired_angle))
+	hull = desired_angle
 	strafe_dir = float(d.get("sdir", 1.0))
 	lane_y = float(d.get("lane", position.y))
 	spawn_t = float(d.get("st", spawn_t))
@@ -1777,9 +2318,13 @@ func from_dict(d: Dictionary) -> void:
 		if typeof(psv) == TYPE_ARRAY:
 			passengers = psv
 	cargo_loaded = not passengers.is_empty()
+	var wsaved := str(d.get("wp", ""))
+	if wsaved != "" and weapon_id != "" and wsaved != weapon_id:
+		equip_weapon(wsaved, false)
 	if d.has("am"):
 		ammo = float(d["am"])
 	supply = float(d.get("sup", supply))
+	ghost_hp = hp
 	heading = float(d.get("hd", desired_angle))
 	tr_state = str(d.get("tr", "load"))
 	if is_fixed_wing():
@@ -1839,62 +2384,122 @@ func _draw() -> void:
 			draw_arc(Vector2.ZERO, r, ang - 0.30, ang + 0.30, 6, Color(tcol, 0.85), 2.0)
 
 
-## Health bar and labels. Drawn by the Overlay child (z_index 100) so text is never hidden by other sprites.
+## UI scale for bars and labels: they grow when the camera is zoomed out so they stay readable.
+func _ui_scale() -> float:
+	if battle == null or battle.cam == null:
+		return 1.0
+	return clampf(0.85 / maxf(battle.cam.zoom.x, 0.2), 1.0, 2.6)
+
+
+static func hp_color(frac: float) -> Color:
+	var green := Color(0.46, 0.86, 0.36)
+	var amber := Color(0.98, 0.78, 0.22)
+	var red := Color(0.94, 0.27, 0.21)
+	if frac > 0.5:
+		return amber.lerp(green, clampf((frac - 0.5) * 2.0, 0.0, 1.0))
+	return red.lerp(amber, clampf(frac * 2.0, 0.0, 1.0))
+
+
+## Health bar, ammunition / supply, passenger pips, weapon tag and status text. Drawn by the Overlay child
+## (z_index 100) so nothing is ever hidden by other sprites. The bar is smooth (no segments), with a pale trail
+## where damage was just taken and the army's flag beside it.
 func draw_overlay(ci: CanvasItem) -> void:
 	var tcol := SpriteLib.team_color(team)
-	if (hp < max_hp and not is_trap()) or kind == "base" or selected:
-		var w := maxf(radius * 2.0, 28.0)
-		var y := -(radius + 12.0)
-		var bx := -w * 0.5
-		var frac := clampf(hp / max_hp, 0.0, 1.0)
-		ci.draw_rect(Rect2(bx - 1.0, y - 1.0, w + 2.0, 6.0), Color(0, 0, 0, 0.78))
-		var col := Color(0.50, 0.80, 0.34) if frac > 0.5 else (Color(0.95, 0.72, 0.18) if frac > 0.25 else Color(0.92, 0.25, 0.2))
-		ci.draw_rect(Rect2(bx, y, w * frac, 4.0), col)
-		var segs := int(clampf(w / 9.0, 3.0, 10.0))
-		for i in range(1, segs):
-			var tx := bx + w * float(i) / float(segs)
-			ci.draw_line(Vector2(tx, y), Vector2(tx, y + 4.0), Color(0, 0, 0, 0.55), 1.0)
-		ci.draw_rect(Rect2(bx - 5.0, y - 1.0, 3.0, 6.0), tcol)
+	var us := _ui_scale()
+	var mono := MilTheme.font_mono()
+	var font := MilTheme.font_bold()
+	var bar_on := (hp < max_hp - 0.5 and not is_trap()) or kind == "base" or selected
+	var w := maxf(radius * 2.0, 30.0) * us
+	var h := 5.0 * us
+	var bx := -w * 0.5
+	var by := -(radius + 12.0 * us)
+	var row_y := by + h + 3.0 * us           # y of the next free row under the bar
+	if bar_on:
+		var frac := clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
+		var plate := Rect2(bx - 1.5, by - 1.5, w + 3.0, h + 3.0)
+		ci.draw_rect(plate, Color(0.02, 0.025, 0.03, 0.86))
+		ci.draw_rect(Rect2(bx, by, w, h), Color(0.14, 0.15, 0.15, 0.95))
+		var gf := clampf(ghost_hp / maxf(max_hp, 1.0), 0.0, 1.0)
+		if gf > frac + 0.002:
+			ci.draw_rect(Rect2(bx + w * frac, by, w * (gf - frac), h), Color(1.0, 0.95, 0.85, 0.62))
+		var col := hp_color(frac)
+		ci.draw_rect(Rect2(bx, by, w * frac, h), col)
+		ci.draw_rect(Rect2(bx, by, w * frac, maxf(1.0, h * 0.28)), Color(1, 1, 1, 0.24))
+		ci.draw_rect(plate, Color(0.95, 0.22, 0.2, 0.95) if frac < 0.25 else Color(tcol, 0.55), false, 1.0)
+		if kind == "unit" and not is_trap():
+			Flags.draw(ci, Rect2(bx - 15.0 * us, by - 1.5 * us, 12.0 * us, 8.0 * us), Flags.faction_of(team), team)
+		else:
+			ci.draw_rect(Rect2(bx - 5.0 * us, by - 1.5, 3.0 * us, h + 3.0), tcol)
+		if selected or kind == "base":
+			var htxt := "%d / %d" % [int(ceilf(hp)), int(max_hp)] if kind == "base" else "%d" % int(ceilf(hp))
+			var hp_pos := Vector2(bx, row_y + 7.0 * us)
+			ci.draw_string_outline(mono, hp_pos, htxt, HORIZONTAL_ALIGNMENT_RIGHT, w, int(9.0 * us), 3, Color(0, 0, 0, 0.9))
+			ci.draw_string(mono, hp_pos, htxt, HORIZONTAL_ALIGNMENT_RIGHT, w, int(9.0 * us), Color(0.92, 0.95, 0.92))
+			row_y += 10.0 * us
 	if parked:
 		return
-	if kind == "unit" and (selected or (ammo_max >= 0.0 and ammo_frac() < 0.25 and team == 0)):
-		var bw := maxf(radius * 2.0, 28.0)
-		var by := -(radius + 12.0) + 7.0
-		if ammo_max >= 0.0:
-			var af := ammo_frac()
-			ci.draw_rect(Rect2(-bw * 0.5, by, bw, 3.0), Color(0, 0, 0, 0.7))
-			ci.draw_rect(Rect2(-bw * 0.5, by, bw * af, 3.0), Color(0.95, 0.78, 0.25) if af > 0.25 else Color(0.95, 0.3, 0.2))
-			by += 5.0
-		if supply_max > 0.0:
-			ci.draw_rect(Rect2(-bw * 0.5, by, bw, 3.0), Color(0, 0, 0, 0.7))
-			ci.draw_rect(Rect2(-bw * 0.5, by, bw * clampf(supply / supply_max, 0.0, 1.0), 3.0), Color(0.4, 0.75, 0.95))
-	var font := MilTheme.font_bold()
-	if seats > 0 and kind == "unit" and (selected or not passengers.is_empty()):
-		var seat_txt := "%d/%d" % [passengers.size(), seats]
-		var sp := Vector2(-20.0, radius + 14.0)
-		ci.draw_string_outline(font, sp, seat_txt, HORIZONTAL_ALIGNMENT_CENTER, 40.0, 11, 4, Color(0, 0, 0, 0.9))
-		ci.draw_string(font, sp, seat_txt, HORIZONTAL_ALIGNMENT_CENTER, 40.0, 11, Color(0.85, 0.95, 1.0))
+	if not bar_on and kind == "unit" and cls != "infantry" and not is_trap():
+		Flags.draw(ci, Rect2(-6.0 * us, by - 1.5 * us, 12.0 * us, 8.0 * us), Flags.faction_of(team), team)
+	if kind == "unit":
+		var low_ammo := ammo_max >= 0.0 and ammo_frac() < 0.25 and team == 0
+		if selected or low_ammo:
+			if ammo_max >= 0.0:
+				var af := ammo_frac()
+				ci.draw_rect(Rect2(bx, row_y, w, 3.0 * us), Color(0, 0, 0, 0.72))
+				ci.draw_rect(Rect2(bx, row_y, w * af, 3.0 * us), Color(0.97, 0.78, 0.26) if af > 0.25 else Color(0.95, 0.3, 0.2))
+				row_y += 4.5 * us
+			if supply_max > 0.0:
+				ci.draw_rect(Rect2(bx, row_y, w, 3.0 * us), Color(0, 0, 0, 0.72))
+				ci.draw_rect(Rect2(bx, row_y, w * clampf(supply / supply_max, 0.0, 1.0), 3.0 * us), Color(0.42, 0.76, 0.97))
+				row_y += 4.5 * us
+		if seats > 0 and (selected or not passengers.is_empty()):
+			if seats <= 16:
+				var ps := 4.0 * us
+				var tot := float(seats) * (ps + 1.5 * us) - 1.5 * us
+				var px := -tot * 0.5
+				for i in seats:
+					var filled: bool = i < passengers.size()
+					ci.draw_rect(Rect2(px + float(i) * (ps + 1.5 * us), row_y, ps, ps), Color(0.98, 0.72, 0.2) if filled else Color(1, 1, 1, 0.16))
+				row_y += ps + 2.5 * us
+			else:
+				var stxt := "%d/%d" % [passengers.size(), seats]
+				var sp := Vector2(-30.0 * us, row_y + 8.0 * us)
+				ci.draw_string_outline(mono, sp, stxt, HORIZONTAL_ALIGNMENT_CENTER, 60.0 * us, int(9.0 * us), 3, Color(0, 0, 0, 0.9))
+				ci.draw_string(mono, sp, stxt, HORIZONTAL_ALIGNMENT_CENTER, 60.0 * us, int(9.0 * us), Color(0.98, 0.78, 0.3))
+				row_y += 10.0 * us
+		if selected and weapon_id != "":
+			var wn := str(GameData.weapon(weapon_id).get("short", weapon_id)).to_upper()
+			var wp2 := Vector2(-40.0 * us, row_y + 7.0 * us)
+			ci.draw_string_outline(mono, wp2, wn, HORIZONTAL_ALIGNMENT_CENTER, 80.0 * us, int(8.0 * us), 3, Color(0, 0, 0, 0.9))
+			ci.draw_string(mono, wp2, wn, HORIZONTAL_ALIGNMENT_CENTER, 80.0 * us, int(8.0 * us), MilTheme.AMBER)
+	# status text stacks upward from just above the bar
+	var status: Array = []
 	if resupplying:
-		var rw2 := 110.0
-		var rp3 := Vector2(-rw2 * 0.5, -(radius + 24.0))
-		ci.draw_string_outline(font, rp3, "RESUPPLYING", HORIZONTAL_ALIGNMENT_CENTER, rw2, 10, 4, Color(0, 0, 0, 0.9))
-		ci.draw_string(font, rp3, "RESUPPLYING", HORIZONTAL_ALIGNMENT_CENTER, rw2, 10, Color(0.95, 0.78, 0.25))
+		status.append(["RESUPPLYING", Color(0.97, 0.78, 0.26)])
+	if retreating:
+		status.append(["FALLING BACK", MilTheme.WARN])
+	if scoot_t > 0.0:
+		status.append(["RELOCATING", MilTheme.AMBER])
+	if selected and abilities.has("aps") and aps_t > 0.0:
+		status.append(["APS RECHARGING %ds" % int(ceilf(aps_t)), MilTheme.DIM])
+	if not online():
+		status.append(["NO POWER", MilTheme.WARN])
+	if flight == "cargo" and fl_mode == "drop":
+		status.append(["DROPPING", MilTheme.AMBER])
+	var sy := by - 6.0 * us
+	for st in status:
+		var sw := 110.0 * us
+		var stxt2: String = str(st[0])
+		var scol: Color = st[1]
+		ci.draw_string_outline(font, Vector2(-sw * 0.5, sy), stxt2, HORIZONTAL_ALIGNMENT_CENTER, sw, int(10.0 * us), 4, Color(0, 0, 0, 0.9))
+		ci.draw_string(font, Vector2(-sw * 0.5, sy), stxt2, HORIZONTAL_ALIGNMENT_CENTER, sw, int(10.0 * us), scol)
+		sy -= 12.0 * us
 	if kind == "national" or kind == "base":
 		var lw := maxf(radius * 2.0 + 70.0, 110.0)
 		var lp := Vector2(-lw * 0.5, radius + 17.0)
 		var nm := str(def.get("name", id)).to_upper()
 		ci.draw_string_outline(font, lp, nm, HORIZONTAL_ALIGNMENT_CENTER, lw, 12, 5, Color(0, 0, 0, 0.9))
 		ci.draw_string(font, lp, nm, HORIZONTAL_ALIGNMENT_CENTER, lw, 12, tcol.lightened(0.5))
-	if retreating:
-		var rw := 110.0
-		var rp2 := Vector2(-rw * 0.5, -(radius + 22.0))
-		ci.draw_string_outline(font, rp2, "FALLING BACK", HORIZONTAL_ALIGNMENT_CENTER, rw, 10, 4, Color(0, 0, 0, 0.9))
-		ci.draw_string(font, rp2, "FALLING BACK", HORIZONTAL_ALIGNMENT_CENTER, rw, 10, MilTheme.WARN)
-	if not online():
-		var ow := 90.0
-		var op := Vector2(-ow * 0.5, -(radius + 18.0))
-		ci.draw_string_outline(font, op, "NO POWER", HORIZONTAL_ALIGNMENT_CENTER, ow, 11, 4, Color(0, 0, 0, 0.9))
-		ci.draw_string(font, op, "NO POWER", HORIZONTAL_ALIGNMENT_CENTER, ow, 11, MilTheme.WARN)
 
 
 ## V-shaped wake behind a moving ship (fainter for submarines).
@@ -1924,3 +2529,23 @@ class Overlay extends Node2D:
 	func _draw() -> void:
 		if owner_c != null and is_instance_valid(owner_c):
 			owner_c.draw_overlay(self)
+
+
+## The national flag flying over a capital.
+class FlagPole extends Node2D:
+	var owner_c = null
+	var _t := 0.0
+
+	func _init() -> void:
+		z_as_relative = false
+		z_index = 60
+
+	func _process(delta: float) -> void:
+		_t += delta
+		queue_redraw()
+
+	func _draw() -> void:
+		if owner_c == null or not is_instance_valid(owner_c):
+			return
+		var tm: int = owner_c.team
+		Flags.draw_waving(self, Rect2(Vector2.ZERO, Vector2(46.0, 28.0)), Flags.faction_of(tm), _t + float(tm) * 1.7, tm)

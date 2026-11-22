@@ -600,7 +600,7 @@ func _pick_unit(sc: Dictionary, remaining: float, picks: Array) -> String:
 	var total := 0.0
 	for id in GameData.units:
 		var d: Dictionary = GameData.def_for(team, "unit", str(id))
-		if bool(d.get("banned", false)):
+		if bool(d.get("banned", false)) or str(d.get("tab", "")) == "hidden":
 			continue
 		var cost := float(d.get("cost", 0))
 		if cost < min_cost or cost > limit or cost > money + inc * 45.0:

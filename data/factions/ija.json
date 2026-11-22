@@ -91,7 +91,12 @@
   "hypersonic": "Kikka Jet Strike",
   "tactical_nuke": "Ni-Go Fission Bomb (what-if)",
   "nuke": "F-Go Fission Bomb (what-if)",
-  "mega_nuke": "F-Go Super Bomb (what-if)"
+  "mega_nuke": "F-Go Super Bomb (what-if)",
+  "landing_craft": "Daihatsu Landing Craft",
+  "transport_ship": "Shinshu Maru (LST)",
+  "supply_ship": "Kamoi Oiler",
+  "cargo_plane": "Mitsubishi Ki-57 Topsy",
+  "heavy_heli": "Kokusai Ku-7 Manazuru"
  },
  "strategies": {
   "banzai": {

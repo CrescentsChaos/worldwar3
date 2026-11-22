@@ -249,6 +249,16 @@ func _tags_for(d: Dictionary, kind: String, missing: String) -> String:
 	var cargo: Array = d.get("cargo", [])
 	if not cargo.is_empty():
 		notes.append("Carries %d troops" % cargo.size())
+	if kind == "unit" and str(d.get("weapon", "")) != "":
+		var wd: Dictionary = GameData.weapon(str(d.get("weapon", "")))
+		if not wd.is_empty():
+			notes.append("Weapon: %s%s" % [str(wd.get("name", "")), "" if bool(wd.get("swap", false)) and not bool(d.get("weapon_lock", false)) else " (fixed)"])
+	if kind == "unit" and int(d.get("seats", 0)) > 0:
+		notes.append("Seats %d infantry" % int(d.get("seats", 0)))
+	if kind == "unit" and float(d.get("supply_cap", 0.0)) > 0.0:
+		notes.append("Carries %d supply crates" % int(float(d.get("supply_cap", 0.0))))
+	if str(d.get("flight", "")) == "cargo":
+		notes.append("Airdrops paratroopers and crates")
 	if d.has("spawn_every"):
 		notes.append("Launches an aircraft every %ds" % int(float(d.get("spawn_every", 0.0))))
 	if d.has("income"):

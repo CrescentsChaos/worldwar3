@@ -36,6 +36,10 @@ var slot_buttons: Dictionary = {}
 var over_panel: PanelContainer
 var over_title: Label
 var over_stats: Label
+var over_score: Scoreboard
+var score_panel: Scoreboard
+var p_flag: FlagRect
+var e_flag: FlagRect
 var tab_buttons: Dictionary = {}
 var speed_buttons: Array = []
 var radio_panel: RadioPanel
@@ -77,18 +81,33 @@ func _ready() -> void:
 func _build_v6() -> void:
 	radio_panel = RadioPanel.new()
 	radio_panel.battle = battle
-	radio_panel.position = Vector2(14, 214)
-	radio_panel.size = Vector2(400, 154)
+	radio_panel.position = Vector2(976, 128)        # right column, under the stance buttons: nothing else lives here
+	radio_panel.size = Vector2(296, 156)
 	root.add_child(radio_panel)
 	prep_panel = PrepPanel.new()
 	root.add_child(prep_panel)
 	prep_panel.build(battle)
+	score_panel = Scoreboard.new()
+	score_panel.battle = battle
+	score_panel.position = Vector2(270, 66)
+	score_panel.visible = false
+	root.add_child(score_panel)
+
+
+func _toggle_score() -> void:
+	if score_panel == null or battle == null or battle.over:
+		return
+	score_panel.visible = not score_panel.visible
+	if score_panel.visible:
+		score_panel.refresh()
 
 
 func show_prep(on: bool) -> void:
 	if prep_panel == null:
 		return
 	prep_panel.visible = on
+	if radio_panel != null:
+		radio_panel.visible = not on                 # the prep side panel uses the same corner
 	if on:
 		prep_panel.refresh()
 
@@ -164,16 +183,24 @@ func _build_top_bar() -> void:
 	bar.add_child(cap_label)
 
 	# capitals
+	p_flag = FlagRect.new(Vector2(30, 20))
+	p_flag.position = Vector2(496, 8)
+	p_flag.set_team(0)
+	bar.add_child(p_flag)
 	p_bar = SegBar.new()
-	p_bar.position = Vector2(496, 8)
-	p_bar.size = Vector2(226, 20)
+	p_bar.position = Vector2(532, 8)
+	p_bar.size = Vector2(190, 20)
 	p_bar.color = SpriteLib.team_color(0)
 	bar.add_child(p_bar)
 	p_hp_label = MilTheme.caption("Your capital", Vector2(496, 31), Vector2(226, 16), MilTheme.FRIEND, 10)
 	bar.add_child(p_hp_label)
+	e_flag = FlagRect.new(Vector2(30, 20))
+	e_flag.position = Vector2(1002, 8)
+	e_flag.set_team(1)
+	bar.add_child(e_flag)
 	e_bar = SegBar.new()
 	e_bar.position = Vector2(806, 8)
-	e_bar.size = Vector2(226, 20)
+	e_bar.size = Vector2(190, 20)
 	e_bar.color = SpriteLib.team_color(1)
 	e_bar.from_right = true
 	bar.add_child(e_bar)
@@ -190,9 +217,17 @@ func _build_top_bar() -> void:
 	time_label = MilTheme.readout("00:00", Vector2(728, 8), Vector2(72, 24), MilTheme.TEXT, 19)
 	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bar.add_child(time_label)
-	var tcap := MilTheme.caption("Elapsed", Vector2(728, 31), Vector2(72, 14), MilTheme.DIM, 9)
+	var tcap := MilTheme.caption("Score [Tab]", Vector2(728, 31), Vector2(72, 14), MilTheme.AMBER_DIM, 9)
 	tcap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bar.add_child(tcap)
+	var score_btn := Button.new()
+	score_btn.flat = true
+	score_btn.focus_mode = Control.FOCUS_NONE
+	score_btn.position = Vector2(728, 8)
+	score_btn.size = Vector2(72, 38)
+	score_btn.tooltip_text = "Battle report: kills, losses, damage, economy (Tab)"
+	score_btn.pressed.connect(_toggle_score)
+	bar.add_child(score_btn)
 
 	country_label = MilTheme.readout("", Vector2(1042, 6), Vector2(90, 44), MilTheme.DIM, 11)
 	bar.add_child(country_label)
@@ -301,7 +336,7 @@ func _build_bottom_panel() -> void:
 	cmd_panel.size = Vector2(296, 170)
 	root.add_child(cmd_panel)
 	sheet = UnitSheet.new()
-	sheet.position = Vector2(12, 200)
+	sheet.position = Vector2(302, 200)
 	sheet.visible = false
 	root.add_child(sheet)
 	_set_tray(true)
@@ -412,8 +447,8 @@ func _build_overlays() -> void:
 	over_panel = PanelContainer.new()
 	var osb := MilTheme.box(Color(0.03, 0.035, 0.038, 0.97), MilTheme.LINE_HI, 1, 22, 18)
 	over_panel.add_theme_stylebox_override("panel", osb)
-	over_panel.position = Vector2(420, 170)
-	over_panel.size = Vector2(440, 320)
+	over_panel.position = Vector2(250, 16)
+	over_panel.size = Vector2(780, 688)
 	over_panel.visible = false
 	root.add_child(over_panel)
 	over_frame = BracketFrame.new(MilTheme.AMBER, 18.0, 2.0)
@@ -427,7 +462,7 @@ func _build_overlays() -> void:
 	over_title = Label.new()
 	over_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	over_title.add_theme_font_override("font", MilTheme.font_bold())
-	over_title.add_theme_font_size_override("font_size", 52)
+	over_title.add_theme_font_size_override("font_size", 44)
 	ovb.add_child(over_title)
 	over_stats = Label.new()
 	over_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -435,6 +470,9 @@ func _build_overlays() -> void:
 	over_stats.add_theme_font_size_override("font_size", 13)
 	over_stats.add_theme_color_override("font_color", MilTheme.DIM)
 	ovb.add_child(over_stats)
+	over_score = Scoreboard.new()
+	over_score.own_bg = false
+	ovb.add_child(over_score)
 	ovb.add_child(_vbtn("Redeploy - play again", _restart))
 	ovb.add_child(_vbtn("Main menu", _to_menu))
 
@@ -662,7 +700,7 @@ func _update_sheet() -> void:
 		_sheet_key = key
 		sheet.set_def(c["def"], str(c["kind"]), missing)
 	sheet.visible = true
-	sheet.position = Vector2(12.0, 600.0 - sheet.size.y)
+	sheet.position = Vector2(maxf(302.0 + (660.0 - sheet.size.x) * 0.5, 8.0), maxf(62.0, tray.position.y - 6.0 - sheet.size.y))
 
 
 # ------------------------------------------------------------------- updates
@@ -678,8 +716,10 @@ func _process(delta: float) -> void:
 	var t := int(b.elapsed)
 	time_label.text = "%02d:%02d" % [t / 60, t % 60]
 	cap_label.text = "%d/%d" % [b.unit_count(0, false), int(GameData.settings.get("unit_cap", 90))]
-	_update_hq(0, p_bar, p_hp_label, "Your capital")
-	_update_hq(1, e_bar, e_hp_label, "Enemy capital")
+	p_flag.set_team(0)
+	e_flag.set_team(1)
+	_update_hq(0, p_bar, p_hp_label, "%s  -  your capital" % Flags.short_name(Flags.faction_of(0)))
+	_update_hq(1, e_bar, e_hp_label, "%s  -  enemy capital" % Flags.short_name(Flags.faction_of(1)))
 	for key in cards:
 		var c: Dictionary = cards[key]
 		var cd := b.get_cooldown(0, c["kind"], c["id"])
@@ -768,10 +808,11 @@ func _show_over_panel() -> void:
 	var b: Battle = battle
 	over_title.text = "VICTORY" if victory else "DEFEAT"
 	over_title.add_theme_color_override("font_color", MilTheme.GOOD if victory else MilTheme.BAD)
-	var t := int(b.elapsed)
-	over_stats.text = ("ENEMY CAPITAL DESTROYED" if victory else "YOUR CAPITAL HAS FALLEN") + "\n\n" + \
-		"TIME ............ %02d:%02d\nKILLS ........... %d\nINTERCEPTED ..... %d\nLAUNCHED ........ %d" % [
-		t / 60, t % 60, b.kills[0], b.intercepted[0], b.launched[0]]
+	over_stats.text = "ENEMY CAPITAL DESTROYED" if victory else "YOUR CAPITAL HAS FALLEN"
+	over_score.battle = b
+	over_score.refresh()
+	if score_panel != null:
+		score_panel.visible = false
 	over_panel.visible = true
 	over_frame.visible = true
 	get_tree().paused = true
@@ -876,6 +917,10 @@ func _input(event: InputEvent) -> void:
 				_close_menu()
 		KEY_F10:
 			battle.reload_sprites()
+		KEY_TAB:
+			if not menu_open:
+				_toggle_score()
+				get_viewport().set_input_as_handled()
 		KEY_V:
 			if not menu_open and not battle.over:
 				battle.cycle_stance()

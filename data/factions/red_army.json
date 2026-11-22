@@ -91,7 +91,12 @@
   "hypersonic": "R-2 Rocket",
   "tactical_nuke": "RDS-1 'Joe-1'",
   "nuke": "RDS-37 Thermonuclear",
-  "mega_nuke": "RDS-220 Tsar Bomba"
+  "mega_nuke": "RDS-220 Tsar Bomba",
+  "landing_craft": "BK-16 Landing Boat",
+  "transport_ship": "Ropucha-class LST",
+  "supply_ship": "Boris Chilikin Oiler",
+  "cargo_plane": "Il-76MD Candid",
+  "heavy_heli": "Mi-26 Halo"
  },
  "strategies": {
   "deep_battle": {

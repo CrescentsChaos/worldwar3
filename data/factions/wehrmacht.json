@@ -87,7 +87,12 @@
   "hypersonic": "A9/A10 Amerika-Rakete",
   "tactical_nuke": "Uranbombe (what-if)",
   "nuke": "A10 Uran-Rakete (what-if)",
-  "mega_nuke": "Wunderwaffe Zero (what-if)"
+  "mega_nuke": "Wunderwaffe Zero (what-if)",
+  "landing_craft": "Siebel Ferry",
+  "transport_ship": "Marinefahrprahm F 130",
+  "supply_ship": "Troßschiff Oiler",
+  "cargo_plane": "Ju 52/3m Tante Ju",
+  "heavy_heli": "Fa 223 Drache"
  },
  "strategies": {
   "blitzkrieg": {

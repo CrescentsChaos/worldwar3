@@ -86,7 +86,12 @@
   "hypersonic": "LRHW Dark Eagle",
   "tactical_nuke": "B61-12 Guided Bomb",
   "nuke": "LGM-30G Minuteman III",
-  "mega_nuke": "B41 (Mk-41) 25 Mt Bomb"
+  "mega_nuke": "B41 (Mk-41) 25 Mt Bomb",
+  "landing_craft": "LCU 1610 Landing Craft",
+  "transport_ship": "LSD-41 Whidbey Island",
+  "supply_ship": "T-AO Henry J. Kaiser Oiler",
+  "cargo_plane": "C-130J Super Hercules",
+  "heavy_heli": "CH-47F Chinook"
  },
  "strategies": {
   "air_supremacy": {

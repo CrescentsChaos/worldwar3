@@ -24,6 +24,7 @@ var tabs: Array = []
 var capabilities: Dictionary = {}   # capability id -> display name
 var country: Array = []             # [[national_id, x_from_own_edge, y], ...] of the current map
 var factions: Dictionary = {}       # army factions (prematch build), see data/factions
+var weapons: Dictionary = {}        # infantry weapons (data/weapons.json)
 var logistics: Dictionary = {}      # mobility, ammo, transport, flight and sector tuning (data/logistics.json)
 var maps: Dictionary = {}           # map id -> map definition (data/maps)
 var default_country: Array = []
@@ -104,6 +105,7 @@ func _load_split() -> Dictionary:
 	for k in st:
 		data[k] = st[k]
 	data["logistics"] = _read_dict("logistics.json")
+	data["weapons"] = _read_dict("weapons.json")
 	var ctry: Variant = _read_json(_path_for("country.json"))
 	data["country"] = ctry if typeof(ctry) == TYPE_ARRAY else []
 	for key in ["projectiles", "national", "strategic"]:
@@ -142,6 +144,11 @@ func reload() -> void:
 	default_country = parsed.get("country", [])
 	factions = parsed.get("factions", {})
 	logistics = parsed.get("logistics", {})
+	weapons = parsed.get("weapons", {})
+	if weapons.is_empty():
+		weapons = _read_dict("weapons.json")
+	for wk in weapons:
+		weapons[wk]["id"] = wk
 	maps = parsed.get("maps", {})
 	_team_cache = [{}, {}]
 	_stat_max = {}
@@ -184,6 +191,22 @@ func map_ids() -> Array:
 
 
 ## logistics.json helpers -------------------------------------------------
+## One infantry weapon from data/weapons.json ({} when unknown).
+func weapon(id: String) -> Dictionary:
+	if id == "" or not weapons.has(id):
+		return {}
+	return weapons[id]
+
+
+## Weapon ids a soldier can be re-armed with, in file order.
+func swap_weapons() -> Array:
+	var out: Array = []
+	for wk in weapons:
+		if bool(weapons[wk].get("swap", false)):
+			out.append(wk)
+	return out
+
+
 func logi(section: String, key: String, fallback: Variant) -> Variant:
 	var sec: Dictionary = logistics.get(section, {})
 	return sec.get(key, fallback)

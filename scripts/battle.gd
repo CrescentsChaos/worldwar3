@@ -52,6 +52,7 @@ var deploy_cd: Array = [{}, {}]
 var launched: Array = [0, 0]
 var kills: Array = [0, 0]
 var intercepted: Array = [0, 0]
+var stats: Array = [{}, {}]            # per-team scoreboard numbers, see new_stats()
 var elapsed := 0.0
 var difficulty := "normal"
 var over := false
@@ -194,6 +195,15 @@ func _zoom_by(f: float) -> void:
 	var z := clampf(cam.zoom.x * f, ZOOM_MIN, float(GameData.settings.get("zoom_max", ZOOM_MAX)))
 	cam.zoom = Vector2(z, z)
 	_clamp_camera()
+	refresh_overlays()
+
+
+## Health bars scale with the zoom, so they are redrawn when it changes.
+func refresh_overlays() -> void:
+	for n in get_tree().get_nodes_in_group("combatants"):
+		var c := n as Combatant
+		if c != null and c.overlay != null:
+			c.overlay.queue_redraw()
 
 
 func _update_camera(delta: float) -> void:
@@ -241,6 +251,7 @@ func new_game(diff: String) -> void:
 	launched = [0, 0]
 	kills = [0, 0]
 	intercepted = [0, 0]
+	stats = [new_stats(), new_stats()]
 	elapsed = 0.0
 	over = false
 	prep = false
@@ -560,6 +571,8 @@ func spawn_entity(kind: String, id: String, team: int, pos: Vector2) -> Combatan
 	if kind == "national" or kind == "base":
 		c.explored = true               # the enemy country is known intelligence; only units / defences / traps hide in the fog
 	units_root.add_child(c)
+	if kind == "unit" and c.layer != "missile":
+		stats[team]["fielded"] = int(stats[team].get("fielded", 0)) + 1
 	if team == 0 and c.can_take_orders():
 		_apply_stance(c, false)
 	return c
@@ -661,6 +674,10 @@ func fire_projectile(src: Combatant, tgt: Combatant) -> void:
 	p.homing = bool(pt.get("homing", false))
 	p.quiet = bool(pt.get("quiet", false))
 	p.pierce = float(src.def.get("pierce", 0.0))
+	if src.kind == "unit" and not src.passengers.is_empty():
+		var pf: Dictionary = src.passenger_fire()      # riders shoot from the hatches: their weapons add to the vehicle's
+		p.damage *= float(pf.get("dmg", 1.0))
+		p.pierce += float(pf.get("pierce", 0.0))
 	var vsd: Dictionary = src.def.get("vs", {})
 	p.vs = vsd
 	p.is_interceptor = pname == "interceptor"
@@ -744,10 +761,52 @@ func blast_all(pos: Vector2, radius: float, damage: float, source_team: int) -> 
 			c.take_damage(damage, source_team)
 
 
+## Scoreboard numbers of one side. k_* = enemy things this side destroyed, lost_* = own things destroyed.
+static func new_stats() -> Dictionary:
+	return {"k_inf": 0, "k_veh": 0, "k_air": 0, "k_sea": 0, "k_bld": 0, "lost_u": 0, "lost_b": 0,
+		"dmg": 0.0, "spent": 0.0, "earned": 0.0, "bounty": 0.0, "fielded": 0, "worth_k": 0.0, "worth_l": 0.0}
+
+
+func note_damage(team: int, amount: float) -> void:
+	if team >= 0 and team < 2 and amount > 0.0:
+		stats[team]["dmg"] = float(stats[team].get("dmg", 0.0)) + amount
+
+
+func _spend(team: int, amount: float) -> void:
+	money[team] -= amount
+	stats[team]["spent"] = float(stats[team].get("spent", 0.0)) + amount
+
+
+func _note_death(c: Combatant, source_team: int) -> void:
+	var worth := float(c.def.get("cost", 0))
+	if c.layer != "missile":
+		var vs: Dictionary = stats[c.team]
+		if c.kind == "unit":
+			vs["lost_u"] = int(vs.get("lost_u", 0)) + 1
+		else:
+			vs["lost_b"] = int(vs.get("lost_b", 0)) + 1
+		vs["worth_l"] = float(vs.get("worth_l", 0.0)) + worth
+	if source_team < 0 or source_team == c.team or source_team > 1 or c.layer == "missile":
+		return
+	var ks: Dictionary = stats[source_team]
+	var key := "k_bld"
+	match c.cls:
+		"infantry": key = "k_inf"
+		"vehicle", "armor": key = "k_veh"
+		"air": key = "k_air"
+		"ship": key = "k_sea"
+	if c.domain == "amphib":
+		key = "k_inf"
+	ks[key] = int(ks.get(key, 0)) + 1
+	ks["worth_k"] = float(ks.get("worth_k", 0.0)) + worth
+	ks["bounty"] = float(ks.get("bounty", 0.0)) + worth * float(GameData.settings.get("bounty_ratio", 0.2))
+
+
 func on_combatant_died(c: Combatant, source_team: int) -> void:
 	if c.is_trap():
 		return                                   # mines just vanish (the blast was spawned by the trap itself)
 	var is_missile := c.layer == "missile"
+	_note_death(c, source_team)
 	_leave_wreck(c)
 	VfxLib.spawn(fx_root, "death_" + c.id, c.position, maxf(c.radius * 2.6, 40.0))
 	if c.kind == "base":
@@ -897,7 +956,7 @@ func unit_count(team: int, structures: bool) -> int:
 			continue
 		if structures and c.kind == "structure" and not c.is_trap():
 			n += 1
-		elif not structures and c.kind == "unit":
+		elif not structures and c.kind == "unit" and not c.def.has("lifespan"):
 			n += 1
 	return n
 
@@ -981,7 +1040,7 @@ func deploy(team: int, kind: String, id: String, pos: Vector2, facing: float = I
 		c.set_facing(facing)
 	if prep and team == 0:
 		c.prep_bought = true
-	money[team] -= cost
+	_spend(team, cost)
 	deploy_cd[team][id] = float(d.get("deploy_cd", 1.0))
 	if kind == "national":
 		_refresh_world()
@@ -1042,7 +1101,7 @@ func _enqueue(team: int, id: String, d: Dictionary) -> String:
 	if _queue_len(team, prod) >= 8:
 		return "%s production queue is full" % str(prod.def.get("name", "Building"))
 	var cost := float(d.get("cost", 0))
-	money[team] -= cost
+	_spend(team, cost)
 	deploy_cd[team][id] = float(d.get("deploy_cd", 1.0))
 	var bt := build_time(d)
 	queues[team].append({"id": id, "prod": prod, "total": bt, "left": bt, "cost": cost})
@@ -1262,6 +1321,10 @@ func _command_key(key: int) -> void:
 			use_selected_ability()
 		KEY_U:
 			unload_selected()
+		KEY_Y:
+			drop_crates_selected()
+		KEY_K:
+			cycle_weapon_selected()
 		KEY_G:
 			if not selected.is_empty():
 				_cmd_mode = "dropoff"
@@ -1307,7 +1370,7 @@ func launch_strategic(team: int, id: String, target_pos: Vector2) -> String:
 	var m := Missile.new()
 	m.setup_missile(self, id, d, team, start, tp)
 	units_root.add_child(m)
-	money[team] -= float(d.get("cost", 0))
+	_spend(team, float(d.get("cost", 0)))
 	strat_cd[team][id] = float(d.get("cooldown", 10.0))
 	launched[team] += 1
 	Sfx.play_any(["launch_" + id, "launch"], -2.0, 0.1)
@@ -1923,8 +1986,12 @@ func _process(delta: float) -> void:
 			smokes.remove_at(si)
 		else:
 			si += 1
-	money[0] += float(_income[0]) * delta * float(income_mult[0])
-	money[1] += float(_income[1]) * delta * ai_income_mult * float(income_mult[1])
+	var inc0 := float(_income[0]) * delta * float(income_mult[0])
+	var inc1 := float(_income[1]) * delta * ai_income_mult * float(income_mult[1])
+	money[0] += inc0
+	money[1] += inc1
+	stats[0]["earned"] = float(stats[0].get("earned", 0.0)) + inc0
+	stats[1]["earned"] = float(stats[1].get("earned", 0.0)) + inc1
 	for t in 2:
 		for key in deploy_cd[t]:
 			deploy_cd[t][key] = maxf(0.0, float(deploy_cd[t][key]) - delta)
@@ -2187,7 +2254,7 @@ func supply_spot_for(c: Combatant) -> Vector2:
 		var s := sn as Combatant
 		if s == null or s == c or not s.can_supply() or s.layer == "air":
 			continue
-		if s.supply_max > 0.0 and (s.supply < 30.0 or ship):
+		if s.supply_max > 0.0 and (s.supply < 30.0 or (ship and s.domain != "water")):
 			continue
 		if (s.domain == "water" or s.domain == "sub") and not ship:
 			continue
@@ -2298,12 +2365,158 @@ func issue_dropoff(target: Vector2) -> void:
 	var n := 0
 	for c in selected:
 		if is_instance_valid(c) and not c.dead and c.seats > 0 and c.can_take_orders():
-			c.set_order("move", tgt + Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0)))
-			c.drop_set = true
+			var dp := tgt + Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0))
+			if c.domain == "water":
+				var wp := Water.nearest_water(tgt, c.draft)        # boats sail to the water next to the beach
+				if wp.x > -1000.0:
+					dp = wp
+			c.set_order("move", dp)
+			c.drop_set = not c.is_fixed_wing()                   # planes drop on the run-in instead (see Combatant._cargo_aim)
 			n += 1
 	order_marks.append([tgt, 0.0, MilTheme.AMBER])
 	if hud != null:
 		hud.toast("Drop-off ordered (%d vehicles)" % n if n > 0 else "Select a transport first")
+
+
+# ------------------------------------------------------------------ v9: shores, airdrops, weapons
+
+## Nearest dry ground (not river / sea) to `from`, searched in rings. x < -1000 = none within `max_r`.
+func landing_spot(from: Vector2, max_r: float) -> Vector2:
+	if _dry(from):
+		return from
+	var r := 24.0
+	while r <= max_r:
+		var steps := maxi(8, int(r / 10.0))
+		var off := randf() * TAU
+		for i in steps:
+			var p := from + Vector2.from_angle(off + TAU * float(i) / float(steps)) * r
+			if _dry(p):
+				return p
+		r += 24.0
+	return Vector2(-9999.0, -9999.0)
+
+
+func _dry(p: Vector2) -> bool:
+	if p.x < 20.0 or p.x > float(W) - 20.0 or p.y < FIELD_TOP or p.y > FIELD_BOTTOM:
+		return false
+	return Water.kind_at(p) <= 1 or Water.is_bridge(p)
+
+
+## `p` itself when soldiers can stand there, else the nearest dry spot within 240 px (x < -1000 = nowhere).
+func safe_landing(p: Vector2) -> Vector2:
+	return landing_spot(p, 240.0)
+
+
+## Where an AI / automatic cargo plane drops: in front of the nearest enemy objective, on our side of it.
+func airdrop_zone(team: int, from: Vector2) -> Vector2:
+	var best: Combatant = null
+	var bd := INF
+	for c in _objectives[1 - team]:
+		if is_instance_valid(c) and not c.dead:
+			var d := from.distance_squared_to(c.position)
+			if d < bd:
+				bd = d
+				best = c
+	if best == null:
+		return base_pos(1 - team)
+	var dirx := -1.0 if team == 0 else 1.0
+	var depth := float(GameData.logi("airdrop", "drop_depth", 380.0))
+	return best.position + Vector2(dirx * depth, randf_range(-120.0, 120.0))
+
+
+func launch_airdrop(src: Combatant, what: String, payload: Dictionary, pos: Vector2) -> void:
+	var a := Airdrop.new()
+	a.battle = self
+	a.team = src.team
+	a.what = what
+	a.payload = payload
+	a.start = pos
+	var sc := float(GameData.logi("airdrop", "scatter", 46.0))
+	var wind := float(GameData.logi("airdrop", "wind", 22.0))
+	a.land = pos + Vector2.from_angle(src.heading) * 60.0 + Vector2(wind, 0.0) + Vector2(randf_range(-sc, sc), randf_range(-sc, sc))
+	a.dur = float(GameData.logi("airdrop", "fall_time", 2.6)) * randf_range(0.9, 1.15)
+	fx_root.add_child(a)
+
+
+func land_paratrooper(team: int, pd: Dictionary, pos: Vector2) -> void:
+	if unit_count(team, false) >= int(GameData.settings.get("unit_cap", 90)):
+		return
+	var spot := safe_landing(pos)
+	if spot.x < -1000.0:
+		spawn_explosion(pos, 12.0, false, 0.25)                   # came down in the water
+		return
+	var u := spawn_entity("unit", str(pd.get("id", "rifleman")), team, spot)
+	if u == null:
+		return
+	u.restore_from_passenger(pd)
+	u.board_cd = 6.0
+	u.slow_m = 0.5                                              # shaking off the landing
+	u.slow_t = 2.5
+	VfxLib.spawn_any(fx_root, ["deploy_para", "deploy_dust"], spot, 36.0)
+
+
+func land_crate(team: int, pos: Vector2, amount: float) -> void:
+	var spot := safe_landing(pos)
+	if spot.x < -1000.0:
+		return
+	var c := spawn_entity("unit", "supply_crate", team, spot)
+	if c == null:
+		return
+	c.supply = minf(c.supply_max, amount)
+	VfxLib.spawn_any(fx_root, ["deploy_crate", "deploy_dust"], spot, 40.0)
+	_world_t = 0.0                                               # let the new supply point show up at once
+
+
+func drop_crates_selected() -> void:
+	var n := 0
+	for c in selected:
+		if is_instance_valid(c) and not c.dead and c.can_use("drop_crate") and c.use_ability("drop_crate"):
+			n += 1
+	if hud != null:
+		hud.toast("%d supply crate%s dropped" % [n, "" if n == 1 else "s"] if n > 0 else "No selected unit has crates to drop")
+
+
+## K: re-arm the selected infantry with the next weapon. Needs a friendly supply point (truck, depot, crate, ship) in reach;
+## trucks and crates pay the kit's price in supplies.
+func cycle_weapon_selected() -> void:
+	var inf := _selected_infantry()
+	var list: Array = GameData.swap_weapons()
+	if inf.is_empty() or list.is_empty():
+		if hud != null:
+			hud.toast("Select infantry to change their weapons")
+		return
+	var first: Combatant = inf[0]
+	var idx := list.find(first.weapon_id)
+	var wid: String = str(list[(idx + 1) % list.size()])
+	var cost := float(GameData.weapon(wid).get("cost", 20.0))
+	var done := 0
+	var no_supply := 0
+	for c in inf:
+		var u: Combatant = c
+		if not u.can_swap_weapon() or u.weapon_id == wid:
+			continue
+		var src: Combatant = null
+		for sn in supply_sources(0):
+			var s := sn as Combatant
+			if s != null and s.can_supply() and u.position.distance_to(s.position) <= s.supply_radius() + s.radius:
+				if s.supply_max <= 0.0 or s.supply >= cost:
+					src = s
+					break
+		if src == null:
+			no_supply += 1
+			continue
+		if src.supply_max > 0.0:
+			src.supply -= cost
+		if u.equip_weapon(wid):
+			done += 1
+	if hud != null:
+		if done > 0:
+			hud.toast("%d soldier%s now carry the %s" % [done, "" if done == 1 else "s", str(GameData.weapon(wid).get("name", wid))])
+			Radio.say("weapon_swap", {"unit": first})
+		elif no_supply > 0:
+			hud.toast("Weapon kits need a supply point nearby (truck, depot, crate, supply ship)")
+		else:
+			hud.toast("These soldiers cannot change weapons")
 
 
 # ------------------------------------------------------------------- drawing
@@ -2533,6 +2746,7 @@ func serialize() -> Dictionary:
 		"launched": launched.duplicate(),
 		"kills": kills.duplicate(),
 		"intercepted": intercepted.duplicate(),
+		"stats": stats.duplicate(true),
 		"nat_start": nat_start.duplicate(),
 		"rally": [rally[0].x, rally[0].y],
 		"stance": stance,
@@ -2598,6 +2812,14 @@ func deserialize(data: Dictionary) -> bool:
 	launched = _int_pair(data.get("launched", []))
 	kills = _int_pair(data.get("kills", []))
 	intercepted = _int_pair(data.get("intercepted", []))
+	stats = [new_stats(), new_stats()]
+	var sv_stats: Variant = data.get("stats", [])
+	if typeof(sv_stats) == TYPE_ARRAY and (sv_stats as Array).size() == 2:
+		for t in 2:
+			var loaded: Variant = sv_stats[t]
+			if typeof(loaded) == TYPE_DICTIONARY:
+				for k in loaded:
+					stats[t][k] = loaded[k]
 	nat_start = _int_pair(data.get("nat_start", []))
 	over = false
 	var sv: Array = data.get("sectors", [])

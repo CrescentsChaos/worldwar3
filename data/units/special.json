@@ -1,0 +1,25 @@
+{
+ "supply_crate": {
+  "name": "Supply Crate",
+  "tab": "hidden",
+  "role": "crate",
+  "shape": "box",
+  "layer": "ground",
+  "cost": 0,
+  "hp": 180,
+  "armor": 0,
+  "speed": 0,
+  "size": 30,
+  "range": 0,
+  "damage": 0,
+  "cooldown": 1.0,
+  "proj": "bullet",
+  "targets": [],
+  "supply_cap": 250,
+  "supply_radius": 190,
+  "supply_rate": 45,
+  "lifespan": 150,
+  "drive": "foot",
+  "desc": "Airdropped / dropped supplies. Friendly units nearby reload from it until it is empty or has been out for 150 s. Enemies can destroy it."
+ }
+}
