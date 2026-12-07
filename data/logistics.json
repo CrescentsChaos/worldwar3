@@ -1,133 +1,137 @@
 {
- "mobility": {
-  "foot": {
-   "road": 1.2,
-   "off": 1.0,
-   "name": "On foot"
+  "mobility": {
+    "foot": {
+      "road": 1.2,
+      "off": 1.0,
+      "name": "On foot"
+    },
+    "wheeled": {
+      "road": 2.1,
+      "off": 0.7,
+      "name": "Wheeled"
+    },
+    "truck": {
+      "road": 2.2,
+      "off": 0.55,
+      "name": "Truck"
+    },
+    "tracked": {
+      "road": 1.5,
+      "off": 0.95,
+      "name": "Tracked"
+    },
+    "heavy": {
+      "road": 1.35,
+      "off": 0.85,
+      "name": "Heavy tracked"
+    },
+    "air": {
+      "road": 1.0,
+      "off": 1.0,
+      "name": "Air"
+    },
+    "ship": {
+      "road": 1.0,
+      "off": 1.0,
+      "name": "Naval"
+    }
   },
-  "wheeled": {
-   "road": 2.1,
-   "off": 0.7,
-   "name": "Wheeled"
+  "ammo": {
+    "low_fraction": 0.25,
+    "empty_fraction": 0.0,
+    "reload_rate": 0.07,
+    "supply_cost": {
+      "infantry": 1.5,
+      "vehicle": 5.0,
+      "armor": 8.0,
+      "artillery": 10.0,
+      "air": 14.0,
+      "ship": 25.0
+    },
+    "truck_search_radius": 1900,
+    "truck_refill_below": 0.2
   },
-  "truck": {
-   "road": 2.2,
-   "off": 0.55,
-   "name": "Truck"
+  "transport": {
+    "board_range": 26,
+    "dismount_range": 330,
+    "wait_for_load": 18.0,
+    "survive_chance": 0.55,
+    "heli_survive_chance": 0.12,
+    "auto_board_radius": 520,
+    "ship_board_range": 120,
+    "landing_search": 480
   },
-  "tracked": {
-   "road": 1.5,
-   "off": 0.95,
-   "name": "Tracked"
+  "flight": {
+    "default_rearm_time": 10.0,
+    "bingo_hp": 0.35,
+    "takeoff_time": 1.4,
+    "min_speed_factor": 0.72,
+    "gun_cone_deg": {
+      "fighter": 13,
+      "strike": 16,
+      "drone": 30,
+      "orbit": 40,
+      "bomber": 360
+    }
   },
-  "heavy": {
-   "road": 1.35,
-   "off": 0.85,
-   "name": "Heavy tracked"
+  "sectors": {
+    "capture_rate": 5.0,
+    "max_rate": 20.0,
+    "own_at": 100.0,
+    "power": {
+      "infantry": 1.0,
+      "vehicle": 1.4,
+      "armor": 1.6,
+      "ship": 0.0,
+      "air": 0.0
+    },
+    "decay": 3.0
   },
-  "air": {
-   "road": 1.0,
-   "off": 1.0,
-   "name": "Air"
+  "airdrop": {
+    "fall_time": 2.6,
+    "scatter": 46,
+    "stick_gap": 0.2,
+    "crate_supply": 250,
+    "crate_min": 150,
+    "drop_depth": 380,
+    "wind": 22,
+    "ai_zone_depth": 0.62
   },
-  "ship": {
-   "road": 1.0,
-   "off": 1.0,
-   "name": "Naval"
+  "motion": {
+    "_doc": "Movement physics per drive type. accel/brake = seconds from 0 to top speed / top speed to 0. turn/pivot = degrees per second (pivot = turning on the spot, 0 = cannot). Per-unit overrides: accel_time, brake_time, turn_rate, pivot_rate.",
+    "foot": {
+      "accel": 0.35,
+      "brake": 0.18,
+      "turn": 520,
+      "pivot": 520
+    },
+    "wheeled": {
+      "accel": 2.4,
+      "brake": 1.3,
+      "turn": 80,
+      "pivot": 0
+    },
+    "truck": {
+      "accel": 4.2,
+      "brake": 2.3,
+      "turn": 52,
+      "pivot": 0
+    },
+    "tracked": {
+      "accel": 3.0,
+      "brake": 1.5,
+      "turn": 100,
+      "pivot": 80
+    },
+    "heavy": {
+      "accel": 5.2,
+      "brake": 2.6,
+      "turn": 64,
+      "pivot": 46
+    }
+  },
+  "tiles": {
+    "_help": "Tile map rules (scripts/map_grid.gd). forest_infantry_speed: soldiers walk through forest tiles at this fraction of their speed (0 = forests are impassable to soldiers too). Vehicles can never enter forest or rock tiles; soldiers can never enter rock tiles (and forests too when forest_infantry_speed is 0).",
+    "forest_infantry_speed": 0
   }
- },
- "ammo": {
-  "low_fraction": 0.25,
-  "empty_fraction": 0.0,
-  "reload_rate": 0.07,
-  "supply_cost": {
-   "infantry": 1.5,
-   "vehicle": 5.0,
-   "armor": 8.0,
-   "artillery": 10.0,
-   "air": 14.0,
-   "ship": 25.0
-  },
-  "truck_search_radius": 1900,
-  "truck_refill_below": 0.2
- },
- "transport": {
-  "board_range": 26,
-  "dismount_range": 330,
-  "wait_for_load": 18.0,
-  "survive_chance": 0.55,
-  "heli_survive_chance": 0.12,
-  "auto_board_radius": 520,
-  "ship_board_range": 120,
-  "landing_search": 480
- },
- "flight": {
-  "default_rearm_time": 10.0,
-  "bingo_hp": 0.35,
-  "takeoff_time": 1.4,
-  "min_speed_factor": 0.72,
-  "gun_cone_deg": {
-   "fighter": 13,
-   "strike": 16,
-   "drone": 30,
-   "orbit": 40,
-   "bomber": 360
-  }
- },
- "sectors": {
-  "capture_rate": 5.0,
-  "max_rate": 20.0,
-  "own_at": 100.0,
-  "power": {
-   "infantry": 1.0,
-   "vehicle": 1.4,
-   "armor": 1.6,
-   "ship": 0.0,
-   "air": 0.0
-  },
-  "decay": 3.0
- },
- "airdrop": {
-  "fall_time": 2.6,
-  "scatter": 46,
-  "stick_gap": 0.2,
-  "crate_supply": 250,
-  "crate_min": 150,
-  "drop_depth": 380,
-  "wind": 22,
-  "ai_zone_depth": 0.62
- },
- "motion": {
-  "_doc": "Movement physics per drive type. accel/brake = seconds from 0 to top speed / top speed to 0. turn/pivot = degrees per second (pivot = turning on the spot, 0 = cannot). Per-unit overrides: accel_time, brake_time, turn_rate, pivot_rate.",
-  "foot": {
-   "accel": 0.35,
-   "brake": 0.18,
-   "turn": 520,
-   "pivot": 520
-  },
-  "wheeled": {
-   "accel": 2.4,
-   "brake": 1.3,
-   "turn": 80,
-   "pivot": 0
-  },
-  "truck": {
-   "accel": 4.2,
-   "brake": 2.3,
-   "turn": 52,
-   "pivot": 0
-  },
-  "tracked": {
-   "accel": 3.0,
-   "brake": 1.5,
-   "turn": 100,
-   "pivot": 80
-  },
-  "heavy": {
-   "accel": 5.2,
-   "brake": 2.6,
-   "turn": 64,
-   "pivot": 46
-  }
- }
 }

@@ -87,9 +87,9 @@ static func _tex(path: String) -> Texture2D:
 		var img := Image.load_from_file(path)
 		if img == null or img.is_empty():
 			return null
-		return ImageTexture.create_from_image(img)
+		return SpriteLib.mip_texture(img)
 	if ResourceLoader.exists(path):
-		return load(path) as Texture2D
+		return SpriteLib.mip_resource(load(path) as Texture2D)
 	return null
 
 

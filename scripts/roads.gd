@@ -50,6 +50,44 @@ static func configure(m: Dictionary) -> void:
 				_stamp(pts[i - 1], pts[i], w * 0.5 + 3.0)
 
 
+## Tile maps (map_grid.gd): every road / bridge tile is road surface, and the route graph links neighbouring tiles.
+@warning_ignore("integer_division")
+static func apply_cells(cells: PackedByteArray) -> void:
+	built = true
+	cols = int(ceil(float(Water.W) / float(CELL)))
+	rows = int(ceil(float(Water.Y_MAX - Water.Y_MIN) / float(CELL)))
+	grid = cells
+	polylines = []
+	astar = AStar2D.new()
+	node_pos = []
+	_lookup = {}
+	var ids := {}
+	for i in cols * rows:
+		if int(cells[i]) != 1:
+			continue
+		var cx := i % cols
+		var cy := (i - cx) / cols
+		var pos := Vector2((float(cx) + 0.5) * float(CELL), float(Water.Y_MIN) + (float(cy) + 0.5) * float(CELL))
+		var id := node_pos.size()
+		node_pos.append(pos)
+		astar.add_point(id, pos)
+		ids[i] = id
+	for i2 in ids:
+		var a: int = ids[i2]
+		var ci: int = i2
+		var x := ci % cols
+		for off in [1, cols, cols + 1, cols - 1]:
+			var j: int = ci + off
+			if off == 1 and x == cols - 1:
+				continue
+			if off == cols + 1 and x == cols - 1:
+				continue
+			if off == cols - 1 and x == 0:
+				continue
+			if ids.has(j):
+				astar.connect_points(a, int(ids[j]), true)
+
+
 static func _key(p: Vector2) -> Vector2i:
 	return Vector2i(roundi(p.x / 10.0), roundi(p.y / 10.0))
 
@@ -127,8 +165,12 @@ static func route(from: Vector2, to: Vector2, road_mult: float) -> PackedVector2
 		t_direct *= 1.45                       # a river in the way means a bridge detour anyway
 	if t_road >= t_direct * 0.88:
 		return out
-	for id in ids:
-		out.append(node_pos[id])
+	var kept := Vector2(-1.0e9, -1.0e9)
+	for k in ids.size():
+		var q: Vector2 = node_pos[ids[k]]
+		if k == 0 or k == ids.size() - 1 or q.distance_to(kept) >= 48.0:
+			out.append(q)             # tile roads have a node every 16 px: keep the route short and smooth
+			kept = q
 	return out
 
 

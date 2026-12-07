@@ -72,8 +72,89 @@ func _ready() -> void:
 	_build_overlays()
 	_build_mode_buttons()
 	_build_v6()
+	_layout_for_canvas()
 	if not GameData.tabs.is_empty():
 		current_tab = str(GameData.tabs[0].get("id", "infantry"))
+
+
+# ------------------------------------------------------------------ layout for the real canvas size
+
+var _dx := 0.0     # extra width / height of the canvas compared with the 1280 x 720 the panels were drawn for
+var _dy := 0.0
+var kills_label: Label
+var lost_label: Label
+var fps_label: Label
+
+
+## Panels are authored at 1280 x 720. This moves each one to the matching corner / edge of the real canvas:
+## left third stays, middle third centres, right third goes to the right edge (same vertically).
+func _anchor_shift(centre: Vector2, w: float, h: float, dx: float, dy: float) -> Vector2:
+	var sx := 0.0 if centre.x < w / 3.0 else (dx if centre.x > w * 2.0 / 3.0 else dx * 0.5)
+	var sy := 0.0 if centre.y < h / 3.0 else (dy if centre.y > h * 2.0 / 3.0 else dy * 0.5)
+	return Vector2(sx, sy)
+
+
+func _build_stat_strip() -> void:
+	var strip := Panel.new()
+	strip.position = Vector2(490, 59)
+	strip.size = Vector2(300, 22)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_theme_stylebox_override("panel", MilTheme.glass(MilTheme.BG, MilTheme.LINE, 6))
+	root.add_child(strip)
+	kills_label = _strip_stat(strip, "KILLS", 8.0, MilTheme.GOOD)
+	lost_label = _strip_stat(strip, "LOST", 108.0, MilTheme.WARN)
+	fps_label = _strip_stat(strip, "FPS", 208.0, MilTheme.DIM)
+
+
+func _strip_stat(strip: Panel, caption: String, x: float, col: Color) -> Label:
+	strip.add_child(MilTheme.caption(caption, Vector2(x, 4), Vector2(40, 14), MilTheme.DIM, 10))
+	var l := MilTheme.readout("0", Vector2(x + 42.0, 1), Vector2(54, 20), col, 14)
+	strip.add_child(l)
+	return l
+
+
+func _layout_for_canvas() -> void:
+	_build_stat_strip()
+	var vs := get_viewport().get_visible_rect().size
+	_dx = maxf(vs.x - 1280.0, 0.0)
+	_dy = maxf(vs.y - 720.0, 0.0)
+	if _dx <= 0.0 and _dy <= 0.0:
+		return
+	for ch in root.get_children():
+		var c := ch as Control
+		if c == null or c == flash_rect or c == sheet:
+			continue
+		if c == alert_label:
+			c.size.x = vs.x
+			continue
+		if c == prep_panel:
+			for pc in c.get_children():
+				var p := pc as Control
+				if p != null:
+					p.position += _anchor_shift(p.position + p.size * 0.5, 1280.0, 720.0, _dx, _dy)
+			continue
+		if c == top_bar:
+			continue
+		c.position += _anchor_shift(c.position + c.size * 0.5, 1280.0, 720.0, _dx, _dy)
+	# top bar: full width; left block stays, capitals + clock centre, right block goes to the right edge
+	if top_bar != null:
+		top_bar.size.x += _dx
+		for bc in top_bar.get_children():
+			var b := bc as Control
+			if b == null:
+				continue
+			var mid := b.position.x + b.size.x * 0.5
+			if mid > 1040.0:
+				b.position.x += _dx - 14.0      # right block: zones, MENU, speed (the 3x button used to poke out of the bar)
+			elif mid > 495.0:
+				b.position.x += _dx * 0.5       # centre block: both capitals and the clock stay together
+
+
+func _bar_stat(bar: Control, caption: String, pos: Vector2, col: Color) -> Label:
+	bar.add_child(MilTheme.caption(caption, pos, Vector2(90, 14), MilTheme.DIM, 10))
+	var l := MilTheme.readout("0", pos + Vector2(-1, 14), Vector2(90, 26), col, 17)
+	bar.add_child(l)
+	return l
 
 
 # ------------------------------------------------------------------ v6 panels
@@ -164,6 +245,7 @@ func _make_button(text: String, pos: Vector2, size: Vector2, cb: Callable, font_
 
 func _build_top_bar() -> void:
 	var bar := Panel.new()
+	top_bar = bar
 	bar.position = Vector2(8, 6)
 	bar.size = Vector2(1264, 50)
 	bar.add_theme_stylebox_override("panel", MilTheme.glass(MilTheme.BG, MilTheme.LINE, 14))
@@ -249,6 +331,7 @@ func _build_top_bar() -> void:
 
 
 var dock: Panel
+var top_bar: Panel
 var tray: Panel
 var tray_open := true
 var sel_panel: SelectionPanel
@@ -506,6 +589,7 @@ func _show_tab(tab: String) -> void:
 	for c in card_box.get_children():
 		c.queue_free()
 	cards.clear()
+	_hover_key = ""
 	card_scroll.scroll_horizontal = 0
 	var hotkey := 1
 	for item in GameData.items_for_tab(tab, 0):
@@ -516,12 +600,15 @@ func _show_tab(tab: String) -> void:
 		card_box.add_child(card)
 		hotkey += 1
 	_refresh_card_styles(true)
+	# the mouse may be resting on a new card: make the engine re-check what is under it
+	get_viewport().call_deferred("update_mouse_cursor_state")
 
 
 func _make_card(kind: String, id: String, d: Dictionary, hotkey: int) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(150, 104)
 	b.focus_mode = Control.FOCUS_NONE
+	b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	b.pressed.connect(func(): _select(kind, id))
 	b.mouse_entered.connect(_on_card_hover.bind(kind + ":" + id, true))
 	b.mouse_exited.connect(_on_card_hover.bind(kind + ":" + id, false))
@@ -700,7 +787,7 @@ func _update_sheet() -> void:
 		_sheet_key = key
 		sheet.set_def(c["def"], str(c["kind"]), missing)
 	sheet.visible = true
-	sheet.position = Vector2(maxf(302.0 + (660.0 - sheet.size.x) * 0.5, 8.0), maxf(62.0, tray.position.y - 6.0 - sheet.size.y))
+	sheet.position = Vector2(maxf(dock.position.x + (660.0 - sheet.size.x) * 0.5, 8.0), maxf(62.0, tray.position.y - 6.0 - sheet.size.y))
 
 
 # ------------------------------------------------------------------- updates
@@ -716,6 +803,10 @@ func _process(delta: float) -> void:
 	var t := int(b.elapsed)
 	time_label.text = "%02d:%02d" % [t / 60, t % 60]
 	cap_label.text = "%d/%d" % [b.unit_count(0, false), int(GameData.settings.get("unit_cap", 90))]
+	if kills_label != null:
+		kills_label.text = str(int(b.kills[0]))
+		lost_label.text = str(int(b.kills[1]))
+		fps_label.text = "%d" % int(Engine.get_frames_per_second())
 	p_flag.set_team(0)
 	e_flag.set_team(1)
 	_update_hq(0, p_bar, p_hp_label, "%s  -  your capital" % Flags.short_name(Flags.faction_of(0)))
@@ -779,7 +870,7 @@ func toast(msg: String) -> void:
 		return
 	toast_label.text = msg
 	toast_label.reset_size()
-	toast_label.position = Vector2((1280.0 - toast_label.size.x) * 0.5, 506.0 if tray_open else 616.0)
+	toast_label.position = Vector2((1280.0 + _dx - toast_label.size.x) * 0.5, (506.0 if tray_open else 616.0) + _dy)
 	toast_t = 2.6
 	toast_label.modulate.a = 1.0
 	if msg.ends_with("destroyed!") and feed != null:

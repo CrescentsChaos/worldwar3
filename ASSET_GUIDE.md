@@ -47,10 +47,13 @@ Maps: `dnieper`, `steppe`, `carpathian`, `delta` (and any new `data/maps/<id>.js
 | `river_bank` | muddy banks along rivers |
 | `road`, `bridge` | roads, bridges |
 | `crater`, `rock`, `tree` | single decals (drawn centred, any size, transparent) |
+| `rice_field`, `rice_field_2` ... `rice_field_9` | one picture per field, stretched over the whole field (rotates with it). With several files the fields take them in turn. `<map>_rice_field.png` for one map only. Number of fields per map: `decor.fields` in `data/maps/<id>.json` |
 
 Examples: `carpathian_ground.png` re-skins only the mountains; `delta_river.png` only the delta rivers.
 Optional `tiles.json` in the same folder sets how large one repeat is drawn: `{"ground": {"scale": 2.0}}`.
 Whole-battlefield picture instead of tiles: `user://sprites/background_<map>.png` (or `background.png`), 6400 x 1488.
+
+Maps are now tile grids; see **MAP_GUIDE.md** for drawing your own. Water (`water_shallow`, `water_deep`, `river`) is the colour under an animated shader.
 
 ## 4. Make a NEW look for a map without art - `data/maps/<id>.json` -> `"biome"`
 `ground` colours (`a`,`b`,`earth`,`mud`, optional `snow`+`snow_amount`, `puddle`+`puddle_amount`), `water` colours,

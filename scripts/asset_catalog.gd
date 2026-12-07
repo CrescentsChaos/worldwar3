@@ -20,11 +20,14 @@ const CORE_AUDIO := [
 ]
 const CORE_VFX := ["explosion_small", "explosion_medium", "explosion_large", "explosion_nuke", "muzzle_flash", "hit_spark",
 	"water_splash", "deploy_dust", "smoke_puff"]
-const TILES := ["ground", "water_deep", "water_shallow", "river", "river_bank", "road", "bridge", "crater", "tree", "rock"]
+const TILES := ["ground", "water_deep", "water_shallow", "river", "river_bank", "road", "bridge", "crater", "tree", "rock",
+	"rice_field", "rice_field_2", "rice_field_3", "rice_field_4"]
 const UI_IMAGES := [["background", "Battlefield background (all maps)"], ["ui_menu_bg", "Main menu background"], ["ui_logo", "Title logo"],
 	["ui_cursor", "Mouse cursor"], ["ui_panel", "Panel skin (9-slice)"], ["ui_panel_dark", "Inset panel skin (9-slice)"],
 	["ui_button", "Button skin (9-slice)"], ["ui_button_hover", "Button skin, hover"], ["ui_button_pressed", "Button skin, pressed"],
 	["ui_card", "Unit card skin (9-slice)"], ["ui_card_selected", "Unit card skin, selected"]]
+const MISC_SPRITES := [["airdrop_canopy", "Parachute canopy (paratroopers and crates)"], ["airdrop_trooper", "Paratrooper hanging under the parachute"],
+	["airdrop_crate", "Supply crate hanging under the parachute"], ["airdrop_shadow", "Parachute ground shadow"], ["smoke_cloud", "Smoke screen cloud"]]
 const FONTS := [["font_ui", "Interface font (.ttf / .otf)"], ["font_bold", "Bold font"], ["font_mono", "Monospace font"]]
 
 
@@ -40,6 +43,8 @@ static func entries(cat: String) -> Array:
 					var d: Dictionary = g[id]
 					_add(out, seen, str(d.get("sprite", id)), str(d.get("name", id)))
 			_add(out, seen, str(GameData.base.get("sprite", "hq")), "Capital")
+			for ms in MISC_SPRITES:
+				_add(out, seen, ms[0], ms[1])
 			for fid in GameData.factions:
 				var ro: Dictionary = GameData.factions[fid].get("roster", {})
 				for rid in ro:
@@ -73,9 +78,9 @@ static func entries(cat: String) -> Array:
 					_add(out, seen, "deploy_" + id, "deploy: " + nm2)
 		"tiles":
 			for t in TILES:
-				_add(out, seen, t, "repeating map tile (all maps)")
+				_add(out, seen, t, ("rice field picture, stretched over one field (all maps)" if t.begins_with("rice_field") else "repeating map tile (all maps)"))
 			for mid in GameData.map_ids():
-				for t2 in ["ground", "water_deep", "water_shallow", "river", "river_bank", "tree", "rock"]:
+				for t2 in ["ground", "water_deep", "water_shallow", "river", "river_bank", "tree", "rock", "rice_field", "rice_field_2"]:
 					_add(out, seen, "%s_%s" % [mid, t2], "%s only: %s" % [mid, t2])
 		"ui":
 			for u in UI_IMAGES:
@@ -131,7 +136,12 @@ static func status(cat: String, id: String) -> String:
 		return "CUSTOM"
 	match cat:
 		"sprites", "ui":
-			return "BUNDLED" if ResourceLoader.exists("res://assets/sprites/" + id + ".png") else "PLACEHOLDER"
+			if ResourceLoader.exists("res://assets/sprites/" + id + ".png"):
+				return "BUNDLED"
+			var alias: String = GameData.sprite_alias(id)
+			if alias != "" and (FileAccess.file_exists(SPRITE_DIR + alias + ".png") or ResourceLoader.exists("res://assets/sprites/" + alias + ".png")):
+				return "INHERITED"        # no picture of its own yet: uses the art of the generic unit it was built from
+			return "PLACEHOLDER"
 		"audio", "radio":
 			for e in ["ogg", "wav", "mp3"]:
 				if ResourceLoader.exists("res://assets/audio/%s.%s" % [id, e]):

@@ -55,7 +55,7 @@ static func for_def(kind: String, d: Dictionary) -> Array:
 		var ex: Variant = d["abilities"]
 		return ex if typeof(ex) == TYPE_ARRAY else []
 	var out: Array = []
-	var id := str(d.get("id", ""))
+	var id := str(d.get("archetype", d.get("id", "")))     # separate units keep the behaviour template of the type they were built from
 	if kind == "strategic" or kind == "base":
 		return out
 	if kind == "structure" or kind == "national":

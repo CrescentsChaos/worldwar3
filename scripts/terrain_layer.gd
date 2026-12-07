@@ -9,8 +9,8 @@ extends Node2D
 ## centre), so semi-transparent blobs are never drawn twice.
 
 const CH := 800.0
-const LAYER_Z := {"ground": -40, "blots": -39, "decor": -38, "roads": -37, "marks": -36, "trees": -35, "banks": -34,
-	"rivers": -33, "sea": -32, "shore": -30, "bridges": -29}
+const LAYER_Z := {"ground": -40, "blots": -39, "decor": -38, "roads": -37, "roadcells": -37, "marks": -36, "trees": -35,
+	"banks": -34, "rivers": -33, "sea": -32, "shore": -30, "bridges": -29}
 
 const WATER_SHADER := """
 shader_type canvas_item;
@@ -63,6 +63,8 @@ var pal: Dictionary = {}
 var biome: Dictionary = {}
 var _buckets: Dictionary = {}       # layer -> {Vector2i: Array of items}
 var _chunk_nodes: Array = []
+var _water_node: Node2D = null
+var _seed := 1914
 
 
 func _init() -> void:
@@ -138,11 +140,15 @@ func setup_terrain(m: Dictionary) -> void:
 		if is_instance_valid(c):
 			c.queue_free()
 	_chunk_nodes.clear()
+	if _water_node != null and is_instance_valid(_water_node):
+		_water_node.queue_free()
+	_water_node = null
 	_buckets.clear()
 	pal = m.get("palette_def", {})
 	biome = m.get("biome", {})
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(m.get("seed", 1914))
+	_seed = int(m.get("seed", 1914))
+	rng.seed = _seed
 	var w := float(Battle.W)
 	var ft := Battle.FIELD_TOP
 	var fb := Battle.FIELD_BOTTOM
@@ -193,98 +199,130 @@ func setup_terrain(m: Dictionary) -> void:
 			continue
 		_add("marks", rp, ["rock", rp, rng.randf_range(float(rsz[0]), float(rsz[1]))])
 	_make_decor(rng, sites, ft, fb, w)
-	# ---- roads (from the map; the classic map falls back to a main road with spurs)
-	var road_list: Array = m.get("roads", [])
-	if road_list.is_empty():
-		_add_runs("roads", PackedVector2Array([Vector2(0, mid_y), Vector2(w, mid_y)]), [22.0])
-		for s: Vector2 in sites:
-			if absf(s.y - mid_y) > 24.0:
-				_add_runs("roads", PackedVector2Array([s, Vector2(s.x, mid_y)]), [9.0])
-	for r in road_list:
-		var rd: Dictionary = r
-		var raw: Array = rd.get("pts", [])
-		var pts := PackedVector2Array()
-		for q in raw:
-			var qa: Array = q
-			pts.append(Vector2(float(qa[0]), float(qa[1])))
-		_add_runs("roads", pts, [float(rd.get("w", 12.0))])
-	# ---- forests
-	var fcfg: Dictionary = m.get("forests", {})
-	var f_count := int(fcfg.get("count", 420))
-	var f_min := int(fcfg.get("min", 4))
-	var f_max := int(fcfg.get("max", 8))
-	var tree_base := _color("tree", Color(0.05, 0.105, 0.045))
-	for i in f_count:
-		var c := Vector2(rng.randf_range(0, w), rng.randf_range(ft + 20, fb - 20))
-		var ok := not _near_water(c, 70.0) and not RoadNet.on_road(c)
-		if ok:
-			for off in [Vector2(55, 0), Vector2(-55, 0), Vector2(0, 45), Vector2(0, -45)]:
-				if RoadNet.on_road(c + off):
-					ok = false
-					break
-		if ok and not RoadNet.has_roads():
-			ok = absf(c.y - mid_y) > 36.0
-		if ok:
+	# ---- roads: tile maps draw their road tiles, older maps draw the polylines from the json
+	if MapGrid.custom:
+		_make_road_cells()
+	else:
+		var road_list: Array = m.get("roads", [])
+		if road_list.is_empty():
+			_add_runs("roads", PackedVector2Array([Vector2(0, mid_y), Vector2(w, mid_y)]), [22.0])
 			for s: Vector2 in sites:
-				if c.distance_to(s) < 130.0:
-					ok = false
-					break
-		if not ok:
-			continue
-		var cluster: Array = []
-		for k in rng.randi_range(f_min, f_max):
-			cluster.append([c + Vector2(rng.randf_range(-45, 45), rng.randf_range(-35, 35)), rng.randf_range(12, 26), rng.randf()])
-		_add("trees", c, ["forest", cluster, tree_base, str(biome.get("tree_style", "round")), bool(biome.get("tree_snow", false))])
-	# ---- rivers and lakes
-	var wcfg: Dictionary = biome.get("water", {})
-	var wi := 0
-	for ww in Water.waterways:
-		wi += 1
-		var wpts: PackedVector2Array = ww[0]
-		var ww_w: float = ww[1]
-		var ww_k: int = ww[2]
-		if ww_w > 150.0:
-			_make_lake(rng, wpts, ww_w, ww_k, wcfg)
-		else:
-			_make_river(rng, wpts, ww_w, ww_k, wcfg)
-	# ---- the sea: beach, shallows, mid water and deep water; polygons are clipped per chunk
-	var beach_col := _bcol(wcfg, "beach", Color(0.42, 0.38, 0.27))
-	var foam_col := _bcol(wcfg, "foam", Color(0.82, 0.9, 0.9))
-	for sgn in [-1.0, 1.0]:
-		var far := float(Water.Y_MIN) - 60.0 if sgn < 0.0 else float(Water.Y_MAX) + 60.0
-		var coast := PackedVector2Array()
-		var inland := PackedVector2Array()
-		var s1 := PackedVector2Array()
-		var s2 := PackedVector2Array()
-		var x := -60.0
-		while x <= w + 60.0:
-			var cd := Water.coast_dy(clampf(x, 0.0, w))
-			coast.append(Vector2(x, Water.MID_Y + sgn * cd))
-			inland.append(Vector2(x, Water.MID_Y + sgn * (cd - 26.0)))
-			s1.append(Vector2(x, Water.MID_Y + sgn * (cd + 34.0)))
-			s2.append(Vector2(x, Water.MID_Y + sgn * (cd + 110.0)))
-			x += 16.0
-		var beach := PackedVector2Array(coast)
-		for bi in range(inland.size() - 1, -1, -1):
-			beach.append(inland[bi])
-		_file_polygon("sea", beach, "", beach_col, 0.9)
-		var poly_a := PackedVector2Array(coast)
-		poly_a.append(Vector2(w + 60.0, far))
-		poly_a.append(Vector2(-60.0, far))
-		_file_polygon("sea", poly_a, "water_shallow", Color(0.12, 0.235, 0.265), 1.0)
-		var poly_b := PackedVector2Array(s1)
-		poly_b.append(Vector2(w + 60.0, far))
-		poly_b.append(Vector2(-60.0, far))
-		_file_polygon("sea", poly_b, "water_deep", Color(0.045, 0.11, 0.16), 0.55)
-		var poly_c := PackedVector2Array(s2)
-		poly_c.append(Vector2(w + 60.0, far))
-		poly_c.append(Vector2(-60.0, far))
-		_file_polygon("sea", poly_c, "water_deep", Color(0.045, 0.11, 0.16), 1.0)
-		_add_runs("sea", coast, [0, foam_col])
+				if absf(s.y - mid_y) > 24.0:
+					_add_runs("roads", PackedVector2Array([s, Vector2(s.x, mid_y)]), [9.0])
+		for r in road_list:
+			var rd: Dictionary = r
+			var raw: Array = rd.get("pts", [])
+			var pts := PackedVector2Array()
+			for q in raw:
+				var qa: Array = q
+				pts.append(Vector2(float(qa[0]), float(qa[1])))
+			_add_runs("roads", pts, [float(rd.get("w", 12.0))])
+	# ---- forests: maps without a tile grid get their forests stamped INTO the grid (so trees block vehicles);
+	# tile maps already carry their forest tiles
+	if not MapGrid.custom:
+		var fcfg: Dictionary = m.get("forests", {})
+		var f_count := int(fcfg.get("count", 420))
+		var f_min := int(fcfg.get("min", 4))
+		var f_max := int(fcfg.get("max", 8))
+		for i in f_count:
+			var c := Vector2(rng.randf_range(0, w), rng.randf_range(ft + 20, fb - 20))
+			var ok := not _near_water(c, 70.0) and not RoadNet.on_road(c)
+			if ok:
+				for off in [Vector2(55, 0), Vector2(-55, 0), Vector2(0, 45), Vector2(0, -45)]:
+					if RoadNet.on_road(c + off):
+						ok = false
+						break
+			if ok and not RoadNet.has_roads():
+				ok = absf(c.y - mid_y) > 36.0
+			if ok:
+				for s: Vector2 in sites:
+					if c.distance_to(s) < 130.0:
+						ok = false
+						break
+			if not ok:
+				continue
+			for k in rng.randi_range(f_min, f_max):
+				MapGrid.stamp_tree(c + Vector2(rng.randf_range(-45, 45), rng.randf_range(-35, 35)), rng.randf_range(12, 26))
+				rng.randf()
+		MapGrid.rebuild()
+	_make_grid_scenery()
+	# ---- water is one shader surface driven by the grid (see water_surface.gd); reeds and sand bars on the banks
+	_make_shore_decor(rng)
 	for r in Water.bridge_rects:
 		var rect: Rect2 = r
 		_add("bridges", rect.get_center(), ["bridge", rect])
 	_build_chunks()
+	var ws := WaterSurface.new()
+	add_child(ws)
+	ws.setup(biome, pal)
+	_water_node = ws
+
+
+## Trees, dirt patches and boulders are drawn FROM the tile grid, so what is drawn is exactly what blocks vehicles.
+func _make_grid_scenery() -> void:
+	var dirt_col := _color("dirt", Color(0.34, 0.30, 0.16))
+	var tree_base := _color("tree", Color(0.05, 0.105, 0.045))
+	var style := str(biome.get("tree_style", "round"))
+	var snowy := bool(biome.get("tree_snow", false))
+	var crng := RandomNumberGenerator.new()
+	for cy in MapGrid.ROWS:
+		for cx in MapGrid.COLS:
+			var t := int(MapGrid.base[cy * MapGrid.COLS + cx])
+			if t != MapGrid.FOREST and t != MapGrid.DIRT and t != MapGrid.ROCK:
+				continue
+			var c := MapGrid.center_of(Vector2i(cx, cy))
+			crng.seed = (cx * 73856093) ^ (cy * 19349663) ^ _seed
+			if t == MapGrid.FOREST:
+				var cluster: Array = []
+				for k in 2:
+					cluster.append([c + Vector2(crng.randf_range(-6.0, 6.0), crng.randf_range(-6.0, 6.0)), crng.randf_range(9.5, 14.5), crng.randf()])
+				_add("trees", c, ["forest", cluster, tree_base, style, snowy])
+			elif t == MapGrid.DIRT:
+				_add("blots", c, ["dirt", c + Vector2(crng.randf_range(-3.0, 3.0), crng.randf_range(-3.0, 3.0)), crng.randf_range(15.0, 19.0), dirt_col])
+			else:
+				for k in 2:
+					_add("marks", c, ["rock", c + Vector2(crng.randf_range(-5.0, 5.0), crng.randf_range(-5.0, 5.0)), crng.randf_range(7.5, 11.5)])
+
+
+func _make_road_cells() -> void:
+	for cy in MapGrid.ROWS:
+		for cx in MapGrid.COLS:
+			if int(MapGrid.over[cy * MapGrid.COLS + cx]) == MapGrid.O_ROAD:
+				var c := MapGrid.center_of(Vector2i(cx, cy))
+				_add("roadcells", c, ["road", c, cx, cy])
+
+
+## Sand bars and reeds on land tiles that touch water.
+func _make_shore_decor(rng: RandomNumberGenerator) -> void:
+	var wcfg: Dictionary = biome.get("water", {})
+	var bank_col := _bcol(wcfg, "river_bank", Color(0.30, 0.25, 0.15))
+	var tuft_col := Color(0.34, 0.40, 0.17)
+	var cols := MapGrid.COLS
+	for cy in range(1, MapGrid.ROWS - 1):
+		for cx in range(1, cols - 1):
+			var i := cy * cols + cx
+			var t := int(MapGrid.base[i])
+			if t != MapGrid.GRASS and t != MapGrid.DIRT:
+				continue
+			if int(MapGrid.over[i]) != MapGrid.O_NONE:
+				continue
+			if int(MapGrid.base[i - 1]) < MapGrid.SHALLOW and int(MapGrid.base[i + 1]) < MapGrid.SHALLOW \
+					and int(MapGrid.base[i - cols]) < MapGrid.SHALLOW and int(MapGrid.base[i + cols]) < MapGrid.SHALLOW:
+				continue
+			if rng.randf() > 0.14:
+				continue
+			var pos := MapGrid.center_of(Vector2i(cx, cy)) + Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0))
+			if rng.randf() < 0.45:
+				var rx := rng.randf_range(8.0, 20.0)
+				var ry := rng.randf_range(4.0, 8.0)
+				var rot := rng.randf() * TAU
+				var poly := PackedVector2Array()
+				for k in 10:
+					var a := float(k) * TAU / 10.0
+					poly.append(pos + Vector2(cos(a) * rx, sin(a) * ry).rotated(rot))
+				_add("shore", pos, ["bar", poly, Color(bank_col.r * 1.25, bank_col.g * 1.2, bank_col.b * 1.1, 0.75)])
+			else:
+				_add("shore", pos, ["tuft", pos, rng.randi_range(4, 8), rng.randf() * TAU, tuft_col])
 
 
 ## Scenery that gives each battlefield its own character (all driven by the map's "biome" block).
@@ -326,7 +364,7 @@ func _make_decor(rng: RandomNumberGenerator, sites: Array, ft: float, fb: float,
 				lines.append(c + Vector2(-hw + 2.0, yy).rotated(ang))
 				lines.append(c + Vector2(hw - 2.0, yy).rotated(ang))
 				yy += 9.0
-			_add("decor", c, ["field", corners, col, lines, Color(col.r * 0.72, col.g * 0.72, col.b * 0.72, 0.55)])
+			_add("decor", c, ["field", corners, col, lines, Color(col.r * 0.72, col.g * 0.72, col.b * 0.72, 0.55), placed])
 	var nm := int(dc.get("marsh", 0))
 	if nm > 0:
 		var gcfg: Dictionary = biome.get("ground", {})
@@ -534,6 +572,7 @@ class TerrainChunk extends Node2D:
 			"blots": _draw_blots()
 			"decor": _draw_decor()
 			"roads": _draw_roads()
+			"roadcells": _draw_road_cells()
 			"marks": _draw_marks()
 			"trees": _draw_trees()
 			"banks": _draw_banks()
@@ -585,6 +624,12 @@ class TerrainChunk extends Node2D:
 				var mc: Color = item[3]
 				for k in 5:
 					draw_circle(mp, mr * (1.0 - float(k) * 0.17), Color(mc, mc.a * 0.33))
+			elif str(item[0]) == "dirt":
+				var dp: Vector2 = item[1]
+				var dr: float = item[2]
+				var dcol: Color = item[3]
+				draw_circle(dp, dr, Color(dcol.r, dcol.g, dcol.b, 0.55))
+				draw_circle(dp + Vector2(1.5, -1.0), dr * 0.72, Color(dcol.r * 1.08, dcol.g * 1.06, dcol.b, 0.5))
 			elif str(item[0]) == "patch":
 				var p: Vector2 = item[1]
 				var r: float = item[2]
@@ -636,6 +681,43 @@ class TerrainChunk extends Node2D:
 			var col := Color(0.125, 0.125, 0.12) if wd3 >= 20.0 else (Color(0.17, 0.165, 0.15, 0.95) if wd3 >= 11.0 else Color(0.25, 0.205, 0.14, 0.92))
 			draw_circle(pts3[0], wd3 * 0.5, col)
 			draw_circle(pts3[pts3.size() - 1], wd3 * 0.5, col)
+
+	## Road tiles: every tile is a round pad joined to its neighbours, so one-tile roads and wide roads both look continuous.
+	func _draw_road_cells() -> void:
+		var road_tex := TileLib.get_tile("road")
+		var cols := MapGrid.COLS
+		var links: Array = []
+		for it in items:
+			var item: Array = it
+			var c: Vector2 = item[1]
+			var cx: int = item[2]
+			var cy: int = item[3]
+			for off in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 1)]:
+				var nx: int = cx + off.x
+				var ny: int = cy + off.y
+				if nx < 0 or ny < 0 or nx >= cols or ny >= MapGrid.ROWS:
+					continue
+				if int(MapGrid.over[ny * cols + nx]) == MapGrid.O_ROAD:
+					links.append([c, MapGrid.center_of(Vector2i(nx, ny))])
+		for l in links:
+			draw_line(l[0], l[1], Color(0.04, 0.04, 0.035, 0.6), 26.0)
+		for it in items:
+			var item2: Array = it
+			draw_circle(item2[1], 13.0, Color(0.04, 0.04, 0.035, 0.6))
+		for l in links:
+			draw_line(l[0], l[1], Color(0.27, 0.24, 0.17, 0.7), 22.0)
+		for it in items:
+			var item3: Array = it
+			draw_circle(item3[1], 11.0, Color(0.27, 0.24, 0.17, 0.7))
+		for l in links:
+			draw_line(l[0], l[1], Color(0.17, 0.165, 0.15), 18.0)
+		for it in items:
+			var item4: Array = it
+			var cc: Vector2 = item4[1]
+			if road_tex != null:
+				TileLib.fill(self, PackedVector2Array([cc + Vector2(-9, -9), cc + Vector2(9, -9), cc + Vector2(9, 9), cc + Vector2(-9, 9)]), "road", Color(0.17, 0.165, 0.15))
+			else:
+				draw_circle(cc, 9.0, Color(0.17, 0.165, 0.15))
 
 	func _dashes(pts: PackedVector2Array, alpha: float = 0.5) -> void:
 		var acc := 0.0
@@ -693,25 +775,28 @@ class TerrainChunk extends Node2D:
 
 	func _draw_trees() -> void:
 		var tree_tex := TileLib.get_tile("tree")
+		if tree_tex == null:
+			for it in items:
+				var item0: Array = it
+				var cl0: Array = item0[1]
+				for tt in cl0:
+					var t0: Array = tt
+					var sp: Vector2 = t0[0]
+					var sr: float = t0[1]
+					draw_circle(sp + Vector2(sr * 0.35, sr * 0.5), sr * 1.05, Color(0, 0, 0, 0.22))
 		for it in items:
 			var item: Array = it
 			var cl: Array = item[1]
 			var base: Color = item[2]
 			var style := str(item[3])
 			var snowy: bool = item[4]
-			if tree_tex == null:
-				for tt in cl:
-					var t0: Array = tt
-					var sp: Vector2 = t0[0]
-					var sr: float = t0[1]
-					draw_circle(sp + Vector2(sr * 0.35, sr * 0.5), sr * 1.05, Color(0, 0, 0, 0.28))
 			for tt in cl:
 				var t1: Array = tt
 				var tp: Vector2 = t1[0]
 				var tr: float = t1[1]
 				var sh: float = t1[2]
 				if tree_tex != null:
-					var ts := Vector2(tr, tr) * 2.8
+					var ts := Vector2(tr, tr) * 3.4
 					draw_texture_rect(tree_tex, Rect2(tp - ts * 0.5, ts), false)
 					continue
 				if style == "pine":
@@ -720,7 +805,7 @@ class TerrainChunk extends Node2D:
 				draw_circle(tp, tr, Color(base.r + 0.03 * sh, base.g + 0.04 * sh, base.b))
 				draw_circle(tp + Vector2(-tr * 0.12, -tr * 0.15), tr * 0.78, Color(base.r + 0.035 + 0.04 * sh, base.g + 0.07 + 0.05 * sh, base.b + 0.02))
 				draw_circle(tp + Vector2(-tr * 0.26, -tr * 0.32), tr * 0.42, Color(base.r + 0.10 + 0.04 * sh, base.g + 0.155 + 0.05 * sh, base.b + 0.055, 0.9))
-				for k in 5:
+				for k in 4:
 					var ang := sh * 10.0 + float(k) * 1.9
 					draw_circle(tp + Vector2.from_angle(ang) * tr * 0.55, tr * 0.12, Color(base.r - 0.01, base.g - 0.02, base.b - 0.01, 0.7))
 
@@ -837,11 +922,27 @@ class TerrainChunk extends Node2D:
 			draw_line(p, p + dirv * ln, Color(col.r * 0.8, col.g * 0.8, col.b * 0.8, 0.9), 1.6)
 			draw_line(p + dirv * ln * 0.5, p + dirv * ln + Vector2(0.0, -2.0), Color(col.r * 1.2, col.g * 1.15, col.b, 0.85), 1.2)
 
+	## rice_field, rice_field_2 ... rice_field_9 (or <map>_rice_field...). Each field takes the next picture in turn.
+	func _rice_tex(n: int) -> Texture2D:
+		var found: Array = []
+		for nm in ["rice_field", "rice_field_2", "rice_field_3", "rice_field_4", "rice_field_5", "rice_field_6", "rice_field_7", "rice_field_8", "rice_field_9"]:
+			var tx := TileLib.get_tile(nm)
+			if tx != null:
+				found.append(tx)
+		if found.is_empty():
+			return null
+		return found[n % found.size()]
+
 	func _draw_decor() -> void:
 		for it in items:
 			var item: Array = it
 			var t := str(item[0])
 			if t == "field":
+				# a custom picture (rice_field.png, rice_field_2.png ...) replaces the drawn field; one picture per field
+				var rice := _rice_tex(int(item[5]) if item.size() > 5 else 0)
+				if rice != null:
+					draw_colored_polygon(item[1], Color.WHITE, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), rice)
+					continue
 				draw_colored_polygon(item[1], item[2])
 				draw_multiline(item[3], item[4], 1.2)
 				draw_polyline(PackedVector2Array([item[1][0], item[1][1], item[1][2], item[1][3], item[1][0]]), Color(0.05, 0.05, 0.03, 0.35), 2.0)

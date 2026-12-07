@@ -33,6 +33,11 @@ var team_faction: Array = ["", ""]  # chosen faction id per team ("" = generic r
 var team_strategy: Array = ["", ""]
 var _team_cache: Array = [{}, {}]
 var _stat_max: Dictionary = {}
+var _replaced: Dictionary = {}      # army id -> {generic slot id: true}: slots an army replaced with its own separate unit
+var _slot_order: Dictionary = {}    # generic slot id -> position (keeps the dock in the classic order)
+
+const NATION_DIR := "user://nations/"
+const NATION_PREFIX := "custom_"
 
 
 func _ready() -> void:
@@ -138,11 +143,17 @@ func reload() -> void:
 	structures = parsed.get("structures", {})
 	national = parsed.get("national", {})
 	strategic = parsed.get("strategic", {})
+	if FileAccess.file_exists("user://data/my_missiles.json"):
+		var mm: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://data/my_missiles.json"))
+		if typeof(mm) == TYPE_DICTIONARY:
+			for mk in mm:
+				strategic[mk] = mm[mk]
 	projectiles = parsed.get("projectiles", {})
 	tabs = parsed.get("tabs", [])
 	capabilities = parsed.get("capabilities", {})
 	default_country = parsed.get("country", [])
 	factions = parsed.get("factions", {})
+	_load_nations()
 	logistics = parsed.get("logistics", {})
 	weapons = parsed.get("weapons", {})
 	if weapons.is_empty():
@@ -152,10 +163,223 @@ func reload() -> void:
 	maps = parsed.get("maps", {})
 	_team_cache = [{}, {}]
 	_stat_max = {}
+	_register_faction_units()
 	for group in [units, structures, national, strategic]:
 		for key in group:
 			group[key]["id"] = key
+	_index_units()
 	set_map(str(settings.get("map", "dnieper")))
+
+
+# ------------------------------------------------------------------ army-exclusive units
+
+## A faction file may hold a `"units"` block: complete units that exist ONLY for that army (own id, own card in the
+## dock, own sprite). `"from": "<slot>"` is just a starting template that is copied first; everything else in the entry
+## is that unit's own data. Other armies never see it (it is flagged `exclusive`).
+func _register_faction_units() -> void:
+	for fid in factions:
+		var extra: Dictionary = factions[fid].get("units", {})
+		for uid in extra:
+			var src: Dictionary = extra[uid]
+			var d: Dictionary = {}
+			var tmpl := str(src.get("from", ""))
+			if tmpl != "" and units.has(tmpl):
+				d = (units[tmpl] as Dictionary).duplicate(true)
+			for k in src:
+				if k == "from":
+					continue
+				var v: Variant = src[k]
+				if v is Dictionary or v is Array:
+					v = v.duplicate(true)
+				d[k] = v
+			d["exclusive"] = str(fid)
+			if not d.has("archetype") and tmpl != "":
+				d["archetype"] = tmpl
+			units[uid] = d
+
+
+## Builds the lookup tables for separate units: which generic slots each army replaced, and the classic dock order.
+func _index_units() -> void:
+	_replaced = {}
+	_slot_order = {}
+	var n := 0
+	for uid in units:
+		var u: Dictionary = units[uid]
+		if not u.has("exclusive"):
+			_slot_order[uid] = n
+			n += 1
+	for uid in units:
+		var u2: Dictionary = units[uid]
+		if u2.has("exclusive") and u2.has("replaces"):
+			var fid := str(u2["exclusive"])
+			if not _replaced.has(fid):
+				_replaced[fid] = {}
+			var rep: Dictionary = _replaced[fid]
+			rep[str(u2["replaces"])] = true
+
+
+func is_replaced(faction_id: String, slot: String) -> bool:
+	var rep: Dictionary = _replaced.get(faction_id, {})
+	return rep.has(slot)
+
+
+## The behaviour template of a unit (abilities, set-up time ...). Separate units keep the type they were built from;
+## generic units are their own template. NOT a classification: the unit itself is what the player sees.
+func archetype_of(d: Dictionary, id: String = "") -> String:
+	return str(d.get("archetype", d.get("id", id)))
+
+
+## Art fallback chain for a unit id: its own picture first, then the picture its generic ancestor used.
+func sprite_alias(id: String) -> String:
+	var d: Dictionary = units.get(id, {})
+	return str(d.get("sprite_alias", ""))
+
+
+## The unit id an army uses for a generic slot ("stealth_bomber" -> "b2a_spirit" for the US). Falls back to the slot itself.
+func unit_for_slot(faction_id: String, slot: String) -> String:
+	for uid in units:
+		var u: Dictionary = units[uid]
+		if str(u.get("exclusive", "")) == faction_id and str(u.get("replaces", "")) == slot:
+			return str(uid)
+	return slot
+
+
+## Old saves name units by their generic slot ("stealth_bomber"): map them to the army's own unit.
+func migrate_unit_id(team: int, id: String) -> String:
+	if team < 0 or team > 1:
+		return id
+	var fid := str(team_faction[team])
+	if fid != "" and is_replaced(fid, id):
+		return unit_for_slot(fid, id)
+	return id
+
+
+## Every unit id an army can field by default (its own separate units + the shared generic ones it did not replace).
+func default_units_of(faction_id: String) -> Array:
+	var f: Dictionary = factions.get(faction_id, {})
+	var ban: Array = f.get("ban", [])
+	var out: Array = []
+	for uid in units:
+		var u: Dictionary = units[uid]
+		if u.has("exclusive"):
+			if str(u["exclusive"]) == faction_id:
+				out.append(str(uid))
+		elif not ban.has(uid) and not is_replaced(faction_id, str(uid)):
+			out.append(str(uid))
+	return out
+
+
+# ------------------------------------------------------------------ custom nations (built in game)
+
+## A nation is saved as user://nations/<id>.json and becomes an army with id "custom_<id>".
+##   {name, tagline, desc, era, income, money, style, flag:{pattern,c1,c2,c3,emblem,ec}, units:[ids], structures:[ids],
+##    strategic:[ids], overrides:{unit_id:{name,cost,hp,damage,speed}}, start:[[unit_id, count], ...]}
+func nation_ids() -> Array:
+	var out: Array = []
+	var da := DirAccess.open(NATION_DIR)
+	if da != null:
+		for f in da.get_files():
+			var fname: String = f
+			if fname.ends_with(".json"):
+				out.append(fname.trim_suffix(".json"))
+	out.sort()
+	return out
+
+
+func is_custom_faction(faction_id: String) -> bool:
+	return faction_id.begins_with(NATION_PREFIX)
+
+
+func nation_id_of(faction_id: String) -> String:
+	return faction_id.trim_prefix(NATION_PREFIX)
+
+
+func read_nation(nid: String) -> Dictionary:
+	var v: Variant = _read_json(NATION_DIR + nid + ".json")
+	if typeof(v) == TYPE_DICTIONARY:
+		var d: Dictionary = v
+		return d
+	return {}
+
+
+func new_nation(base_faction: String = "") -> Dictionary:
+	var n := {
+		"name": "New Republic", "tagline": "Built from scratch", "desc": "", "era": "Custom", "income": 1.0, "money": 1.0,
+		"style": "balanced", "short": "NEW",
+		"flag": {"pattern": "hbands", "c1": "#2a4a8a", "c2": "#f2f2ee", "c3": "#b8202a", "emblem": "star", "ec": "#f5c518"},
+		"units": [], "structures": [], "strategic": [], "overrides": {}, "start": [],
+	}
+	if base_faction != "" and factions.has(base_faction):
+		var bf: Dictionary = factions[base_faction]
+		n["units"] = default_units_of(base_faction)
+		var ban: Array = bf.get("ban", [])
+		var st: Array = []
+		for sid in structures:
+			if not ban.has(sid):
+				st.append(str(sid))
+		n["structures"] = st
+		var sg: Array = []
+		for gid in strategic:
+			if not ban.has(gid):
+				sg.append(str(gid))
+		n["strategic"] = sg
+		n["income"] = float(bf.get("income", 1.0))
+		n["money"] = float(bf.get("money", 1.0))
+	else:
+		n["units"] = default_units_of("")
+		n["structures"] = structures.keys()
+		n["strategic"] = strategic.keys()
+	return n
+
+
+func save_nation(nid: String, n: Dictionary) -> bool:
+	DirAccess.make_dir_recursive_absolute(NATION_DIR)
+	var f := FileAccess.open(NATION_DIR + nid + ".json", FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(n, " "))
+	f.close()
+	_team_cache = [{}, {}]
+	_stat_max = {}
+	factions[NATION_PREFIX + nid] = nation_to_faction(nid, n)
+	return true
+
+
+func delete_nation(nid: String) -> void:
+	DirAccess.remove_absolute(NATION_DIR + nid + ".json")
+	factions.erase(NATION_PREFIX + nid)
+	_team_cache = [{}, {}]
+
+
+func _load_nations() -> void:
+	for nid in nation_ids():
+		var n := read_nation(str(nid))
+		if not n.is_empty():
+			factions[NATION_PREFIX + str(nid)] = nation_to_faction(str(nid), n)
+
+
+## Nation file -> army definition, so the whole prematch / battle / AI pipeline treats it like any other army.
+func nation_to_faction(nid: String, n: Dictionary) -> Dictionary:
+	var setup: Array = []
+	var k := 0
+	for e in n.get("start", []):
+		var sid := str(e[0])
+		var cnt := int(e[1]) if e.size() > 1 else 1
+		setup.append(["unit", sid, 800.0 + float(k % 3) * 46.0, 440.0 + float(k / 3) * 52.0, cnt])
+		k += 1
+	var strat := {
+		"name": "Custom doctrine", "desc": "The forces you picked in the nation builder.", "style": str(n.get("style", "balanced")),
+		"mods": [], "setup": setup, "income": 1.0, "money": 1.0,
+	}
+	return {
+		"name": str(n.get("name", nid)), "era": str(n.get("era", "Custom")), "tagline": str(n.get("tagline", "")),
+		"desc": str(n.get("desc", "")), "mods": [], "ban": [], "names": {}, "roster": (n.get("overrides", {}) as Dictionary).duplicate(true),
+		"income": clampf(float(n.get("income", 1.0)), 0.5, 2.0), "money": clampf(float(n.get("money", 1.0)), 0.5, 2.0),
+		"allow_units": (n.get("units", []) as Array).duplicate(), "allow_structures": (n.get("structures", []) as Array).duplicate(),
+		"allow_strategic": (n.get("strategic", []) as Array).duplicate(),
+		"flag": (n.get("flag", {}) as Dictionary).duplicate(true), "short": str(n.get("short", "")),
+		"strategies": {"custom": strat}, "custom": true, "separated": true,
+	}
 
 
 # ------------------------------------------------------------------ maps
@@ -238,8 +462,17 @@ func get_def(kind: String, id: String) -> Dictionary:
 ## Returns [[kind, id], ...] for every deployable item in a tab, in file order.
 func items_for_tab(tab: String, team: int = -1) -> Array:
 	var out: Array = []
+	var ulist: Array = []
+	var seq := 0
 	for id in units:
-		if units[id].get("tab", "") == tab and (team < 0 or not is_banned(team, "unit", id)): out.append(["unit", id])
+		if units[id].get("tab", "") == tab and (team < 0 or not is_banned(team, "unit", id)):
+			var ud: Dictionary = units[id]
+			var slot_pos: int = int(_slot_order.get(str(ud.get("archetype", id)), 9999))
+			ulist.append([slot_pos, seq, id])
+			seq += 1
+	ulist.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
+	for u in ulist:
+		out.append(["unit", u[2]])
 	for id in structures:
 		if structures[id].get("tab", "") == tab and (team < 0 or not is_banned(team, "structure", id)): out.append(["structure", id])
 	for id in national:
@@ -340,6 +573,10 @@ func is_banned(team: int, kind: String, id: String) -> bool:
 func def_for(team: int, kind: String, id: String) -> Dictionary:
 	var base_def: Dictionary = get_def(kind, id)
 	if base_def.is_empty() or team < 0 or team > 1 or str(team_faction[team]) == "":
+		if base_def.has("exclusive"):
+			var hidden := base_def.duplicate(true)
+			hidden["banned"] = true
+			return hidden
 		return base_def
 	var cache: Dictionary = _team_cache[team]
 	var key := kind + ":" + id
@@ -379,7 +616,24 @@ func _build_def(faction_id: String, strategy_id: String, kind: String, id: Strin
 			d["name"] = str(names[id])
 	d["faction"] = faction_id
 	var ban: Array = f.get("ban", [])
-	if ban.has(id):
+	var banned := ban.has(id)
+	var allow_key := ""
+	match kind:
+		"unit": allow_key = "allow_units"
+		"structure": allow_key = "allow_structures"
+		"strategic": allow_key = "allow_strategic"
+	if allow_key != "" and f.has(allow_key):
+		# a custom nation lists exactly what it may build (units of ANY army included)
+		var allow: Array = f[allow_key]
+		banned = not allow.has(id)
+	else:
+		if d.has("exclusive") and str(d["exclusive"]) != faction_id:
+			banned = true
+		if kind == "unit" and is_replaced(faction_id, id):
+			banned = true
+		if bool(d.get("custom", false)):
+			banned = true        # units made in the Unit Creator belong to the nations that tick them
+	if banned:
 		d["banned"] = true
 	var mods: Array = []
 	mods.append_array(f.get("mods", []))

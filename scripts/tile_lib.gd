@@ -36,13 +36,13 @@ static func _try_files(name: String) -> Texture2D:
 		if FileAccess.file_exists(up):
 			var img := Image.load_from_file(up)
 			if img != null and not img.is_empty():
-				return ImageTexture.create_from_image(img)
+				return SpriteLib.mip_texture(img)
 	for ext in EXTS:
 		var rp: String = RES_DIR + name + "." + ext
 		if ResourceLoader.exists(rp):
 			var t := load(rp) as Texture2D
 			if t != null:
-				return t
+				return SpriteLib.mip_resource(t)
 	return null
 
 

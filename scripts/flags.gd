@@ -25,7 +25,11 @@ static func faction_of(team: int) -> String:
 
 
 static func short_name(fid: String) -> String:
-	return str(NAMES.get(fid, "ARMY"))
+	if NAMES.has(fid):
+		return str(NAMES[fid])
+	var fac: Dictionary = GameData.factions.get(fid, {})
+	var sn := str(fac.get("short", ""))
+	return sn.to_upper().substr(0, 4) if sn != "" else "ARMY"
 
 
 static func _custom_tex(fid: String) -> Texture2D:
@@ -38,7 +42,7 @@ static func _custom_tex(fid: String) -> Texture2D:
 		if FileAccess.file_exists(p):
 			var img := Image.load_from_file(p)
 			if img != null and not img.is_empty():
-				tex = ImageTexture.create_from_image(img)
+				tex = SpriteLib.mip_texture(img)
 				break
 	_tex_cache[fid] = tex
 	return tex
@@ -141,6 +145,35 @@ static func _hbands(a: Color, b: Color, c: Color) -> Array:
 	return [_rect(0, 1, 0.0, 1.0 / 3.0, a), _rect(0, 1, 1.0 / 3.0, 2.0 / 3.0, b), _rect(0, 1, 2.0 / 3.0, 1.0, c)]
 
 
+## Flag of a nation made in the nation builder: {pattern: solid|hbands|vbands|cross|diag, c1, c2, c3, emblem: none|star|disc|cross, ec}.
+static func custom_ops(fd: Dictionary) -> Array:
+	var c1 := Color.from_string(str(fd.get("c1", "#2a4a8a")), Color(0.16, 0.29, 0.54))
+	var c2 := Color.from_string(str(fd.get("c2", "#f2f2ee")), WHITE)
+	var c3 := Color.from_string(str(fd.get("c3", "#b8202a")), RED)
+	var ec := Color.from_string(str(fd.get("ec", "#f5c518")), GOLD)
+	var ops: Array = []
+	match str(fd.get("pattern", "hbands")):
+		"solid":
+			ops.append(_rect(0, 1, 0, 1, c1))
+		"vbands":
+			ops = _vbands(c1, c2, c3)
+		"cross":
+			ops = [_rect(0, 1, 0, 1, c1), _rect(0, 1, 0.38, 0.62, c2), _rect(0.24, 0.48, 0, 1, c2),
+				_rect(0, 1, 0.45, 0.55, c3), _rect(0.31, 0.41, 0, 1, c3)]
+		"diag":
+			ops = [_rect(0, 1, 0, 1, c1), {"k": "diag", "dir": 1.0, "t": 0.26, "c": c2}, {"k": "diag", "dir": 1.0, "t": 0.10, "c": c3}]
+		_:
+			ops = _hbands(c1, c2, c3)
+	match str(fd.get("emblem", "star")):
+		"star":
+			ops.append({"k": "star", "x": 0.5, "y": 0.5, "r": 0.24, "c": ec})
+		"disc":
+			ops.append({"k": "disc", "x": 0.5, "y": 0.5, "r": 0.22, "c": ec})
+		"cross":
+			ops.append({"k": "cross", "x": 0.5, "y": 0.5, "r": 0.22, "c": ec})
+	return ops
+
+
 ## Draw operations in painting order, in flag units (x across 0..1, y down 0..1, radii relative to the flag height).
 static func _ops(fid: String, team: int) -> Array:
 	match fid:
@@ -173,6 +206,10 @@ static func _ops(fid: String, team: int) -> Array:
 			return [_rect(0, 1, 0, 1, Color(0.80, 0.05, 0.07)), {"k": "star", "x": 0.26, "y": 0.30, "r": 0.24, "c": GOLD}]
 		"ija":
 			return [_rect(0, 1, 0, 1, WHITE), {"k": "disc", "x": 0.5, "y": 0.5, "r": 0.30, "c": Color(0.74, 0.0, 0.18)}]
+	var cf: Dictionary = GameData.factions.get(fid, {})
+	var fd: Dictionary = cf.get("flag", {})
+	if not fd.is_empty():
+		return custom_ops(fd)
 	var tc := SpriteLib.team_color(team)
 	return [_rect(0, 1, 0, 1, tc.darkened(0.3)), _rect(0, 1, 0, 0.16, tc.lightened(0.15)), _rect(0, 1, 0.84, 1, tc.lightened(0.15)),
 		{"k": "star", "x": 0.5, "y": 0.5, "r": 0.26, "c": Color(1, 1, 1, 0.92)}]

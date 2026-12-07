@@ -102,14 +102,22 @@ func _build() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	_label("YOUR ARMY", Vector2(40, 108), Vector2(260, 24), 16, GOLD)
+	var fscroll := ScrollContainer.new()
+	fscroll.position = Vector2(40, 136)
+	fscroll.size = Vector2(262, 464)
+	fscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	add_child(fscroll)
 	var fbox := VBoxContainer.new()
-	fbox.position = Vector2(40, 136)
-	fbox.size = Vector2(260, 460)
+	fbox.custom_minimum_size = Vector2(246, 0)
+	fbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fbox.add_theme_constant_override("separation", 6)
-	add_child(fbox)
+	fscroll.add_child(fbox)
 	for fid in _faction_ids():
 		var f: String = fid
-		var b := _toggle_btn(str(GameData.factions[f].get("name", f)), _faction_group, func(): _select_faction(f, ""))
+		var label := str(GameData.factions[f].get("name", f))
+		if GameData.is_custom_faction(f):
+			label = "* " + label
+		var b := _toggle_btn(label, _faction_group, func(): _select_faction(f, ""))
 		fbox.add_child(b)
 		_faction_btns[f] = b
 
@@ -182,6 +190,17 @@ func _build() -> void:
 	back.focus_mode = Control.FOCUS_NONE
 	back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/main_menu.tscn"))
 	add_child(back)
+	var nb := Button.new()
+	nb.text = "NATION BUILDER  -  MAKE YOUR OWN ARMY"
+	nb.position = Vector2(40, 606)
+	nb.size = Vector2(262, 30)
+	nb.focus_mode = Control.FOCUS_NONE
+	nb.add_theme_font_size_override("font_size", 11)
+	nb.pressed.connect(func():
+		NationBuilder.return_scene = "res://scenes/prematch.tscn"
+		NationBuilder.open_id = GameData.nation_id_of(_pf) if GameData.is_custom_faction(_pf) else ""
+		get_tree().change_scene_to_file("res://scenes/nation_builder.tscn"))
+	add_child(nb)
 	var ars := Button.new()
 	ars.text = "ARSENAL  -  VIEW ALL UNITS"
 	ars.position = Vector2(800, 636)
@@ -270,6 +289,22 @@ func _refresh_faction_text() -> void:
 	perks.append_array(_income_lines(f))
 	t += _bullets(perks) if not perks.is_empty() else "- (none)\n"
 	var ban: Array = f.get("ban", [])
+	if GameData.is_custom_faction(_pf):
+		var au: Array = f.get("allow_units", [])
+		var asr: Array = f.get("allow_structures", [])
+		var asg: Array = f.get("allow_strategic", [])
+		t += "\n[b]Roster[/b]\n%d units, %d defenses, %d missiles\n" % [au.size(), asr.size(), asg.size()]
+		var top: Array = []
+		for uid in au:
+			var ud: Dictionary = GameData.def_for_faction(_pf, "unit", str(uid))
+			top.append([float(ud.get("cost", 0)), str(ud.get("name", uid))])
+		top.sort_custom(func(a, b): return a[0] > b[0])
+		var tn: PackedStringArray = []
+		for i in mini(top.size(), 8):
+			tn.append(str(top[i][1]))
+		t += "\n[b]Heaviest units[/b]\n" + ", ".join(tn)
+		_faction_text.text = t
+		return
 	if not ban.is_empty():
 		var bn: Array = []
 		for b in ban:
@@ -282,6 +317,8 @@ func _refresh_faction_text() -> void:
 		var kind: String = pair[0]
 		var id: String = pair[1]
 		if not ban.has(id):
+			if kind == "unit":
+				id = GameData.unit_for_slot(_pf, id)
 			sig.append(_name_of(f, kind, id))
 	t += ", ".join(PackedStringArray(sig))
 	_faction_text.text = t
@@ -341,7 +378,13 @@ func _start() -> void:
 	var ef := _enemy_choice
 	var ids := _faction_ids()
 	if ef == "random":
-		ef = str(ids[_rng.randi() % ids.size()])
+		var hist: Array = []
+		for hid in ids:
+			if not GameData.is_custom_faction(str(hid)):
+				hist.append(hid)
+		if hist.is_empty():
+			hist = ids
+		ef = str(hist[_rng.randi() % hist.size()])
 	var ss: Dictionary = GameData.factions[ef].get("strategies", {})
 	var keys: Array = ss.keys()
 	var es := str(keys[_rng.randi() % keys.size()]) if not keys.is_empty() else ""

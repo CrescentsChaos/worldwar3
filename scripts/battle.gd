@@ -11,7 +11,7 @@ const FIELD_BOTTOM := 1248.0
 const BASE_MARGIN := 90.0
 const AUTOSAVE_INTERVAL := 60.0
 const ZOOM_MIN := 0.17
-const ZOOM_MAX := 2.5
+const ZOOM_MAX := 6.0
 
 var units_root: Node2D
 var proj_root: Node2D
@@ -104,6 +104,7 @@ func _ready() -> void:
 	var mdef: Dictionary = GameData.map_def()
 	Water.configure(mdef)
 	RoadNet.configure(mdef)
+	MapGrid.configure(mdef)             # the tile grid: trees / rocks / water / roads that units collide with
 	_build_sectors(mdef)
 	Sfx.play_music("music_battle")
 	Sfx.play_ambient("ambient_battle")
@@ -114,10 +115,7 @@ func _ready() -> void:
 	terrain.setup_terrain(mdef)
 	decals = DecalLayer.new()
 	add_child(decals)
-	var wave_fx := WaterFX.new()
-	add_child(wave_fx)
-	wave_fx.battle = self
-	wave_fx.setup()
+	# (the old line-sparkle WaterFX is gone: the water shader draws the glints itself)
 	units_root = Node2D.new()
 	proj_root = Node2D.new()
 	fx_root = Node2D.new()
@@ -702,7 +700,7 @@ func fire_projectile(src: Combatant, tgt: Combatant) -> void:
 		tgt.pending += p.damage
 	if pname != "bullet" or randf() < 0.35:
 		VfxLib.spawn_any(fx_root, ["muzzle_" + src.id, "muzzle_flash"], p.position, maxf(src.radius * 1.3, 18.0), src.desired_angle)
-	if Sfx.play_any(["fire_" + src.id, "shot_" + pname], -8.0, 0.06):
+	if Sfx.play_any(["fire_" + src.id, "fire_" + str(src.def.get("archetype", src.id)), "shot_" + pname], -8.0, 0.06):
 		return
 	match pname:
 		"bullet", "sniper": Sfx.play("shot", -16.0, 0.07)
@@ -812,11 +810,11 @@ func on_combatant_died(c: Combatant, source_team: int) -> void:
 	if c.kind == "base":
 		spawn_explosion(c.position, 200.0, false, 1.6)
 		shake = maxf(shake, 14.0)
-		Sfx.play_any(["die_" + c.id, "die_base", "nuke"], -4.0, 0.2)
+		Sfx.play_any(["die_" + c.id, "die_" + str(c.def.get("archetype", c.id)), "die_base", "nuke"], -4.0, 0.2)
 	elif c.kind == "national":
 		spawn_explosion(c.position, maxf(c.radius * 2.4, 70.0), false, 1.1)
 		shake = maxf(shake, 7.0)
-		Sfx.play_any(["die_" + c.id, "die_building", "boom"], -2.0, 0.1)
+		Sfx.play_any(["die_" + c.id, "die_" + str(c.def.get("archetype", c.id)), "die_building", "boom"], -2.0, 0.1)
 		_refresh_world()
 		if c.def.has("death_blast"):
 			var bd: Dictionary = c.def.get("death_blast", {})
@@ -824,7 +822,7 @@ func on_combatant_died(c: Combatant, source_team: int) -> void:
 		hud.toast("%s %s destroyed!" % ["Your" if c.team == 0 else "Enemy", str(c.def.get("name", c.id))])
 	else:
 		spawn_explosion(c.position, 30.0 if is_missile else maxf(c.radius * 1.8, 22.0), false)
-		Sfx.play_any(["die_" + c.id, "die_unit" if c.kind == "unit" else "die_building", "boom"], -9.0 if c.kind == "unit" else -2.0, 0.06)
+		Sfx.play_any(["die_" + c.id, "die_" + str(c.def.get("archetype", c.id)), "die_unit" if c.kind == "unit" else "die_building", "boom"], -9.0 if c.kind == "unit" else -2.0, 0.06)
 	if source_team >= 0 and source_team != c.team:
 		money[source_team] += float(c.def.get("cost", 0)) * float(GameData.settings.get("bounty_ratio", 0.2))
 		if is_missile:
@@ -977,8 +975,10 @@ func can_place_structure(pos: Vector2, new_radius: float = 22.0, ignore: Combata
 			continue
 		if c.is_trap():
 			continue
-		if c.kind in ["structure", "base", "national"] and c.position.distance_to(pos) < c.radius + new_radius + 10.0:
-			return false
+		if c.kind in ["structure", "base", "national"]:
+			var their := maxf(c.radius, float(c.def.get("size", 40)) * GameData.sprite_scale() * 0.5)
+			if c.position.distance_to(pos) < their + new_radius * (0.5 / 0.42) + 12.0:
+				return false
 	return true
 
 
@@ -1046,7 +1046,7 @@ func deploy(team: int, kind: String, id: String, pos: Vector2, facing: float = I
 		_refresh_world()
 	VfxLib.spawn_any(fx_root, ["deploy_" + id, "deploy_dust"], c.position, maxf(c.radius * 2.6, 40.0))
 	if team == 0:
-		Sfx.play_any(["deploy_" + id, "deploy"], -4.0, 0.05)
+		Sfx.play_any(["deploy_" + id, "deploy_" + str(d.get("archetype", id)), "deploy"], -4.0, 0.05)
 	return ""
 
 
@@ -1187,7 +1187,7 @@ func _finish_unit(t: int, it: Dictionary) -> void:
 		return
 	VfxLib.spawn_any(fx_root, ["deploy_" + id, "deploy_dust"], c.position, maxf(c.radius * 2.6, 40.0))
 	if t == 0:
-		Sfx.play_any(["deploy_" + id, "deploy"], -6.0, 0.05)
+		Sfx.play_any(["deploy_" + id, "deploy_" + str(ud.get("archetype", id)), "deploy"], -6.0, 0.05)
 		if hud != null and hud.feed != null:
 			hud.feed.push("%s ready" % str(ud.get("name", id)), MilTheme.GOOD)
 		Radio.say("unit_ready", {"unit": c, "name": str(ud.get("name", id))})
@@ -2624,6 +2624,14 @@ func _draw_smoke() -> void:
 		var r := float(sm["r"])
 		var c0: Vector2 = sm["pos"]
 		var grow := minf(float(sm["age"]) * 2.0, 1.0)
+		var smoke_tex: Texture2D = SpriteLib.get_optional("smoke_cloud")
+		if smoke_tex != null:
+			# replaceable picture (sprites folder: smoke_cloud.png): one slowly turning cloud per screen
+			var cw := r * 2.6 * grow
+			draw_set_transform(c0, float(sm["age"]) * 0.12, Vector2.ONE)
+			draw_texture_rect(smoke_tex, Rect2(Vector2(-cw, -cw) * 0.5, Vector2(cw, cw)), false, Color(1, 1, 1, clampf(a * 1.8, 0.0, 1.0)))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			continue
 		for i in 7:
 			var ang := float(i) * 0.9 + float(sm["age"]) * 0.12
 			var off := Vector2.from_angle(ang) * r * 0.45 * grow
@@ -2833,6 +2841,8 @@ func deserialize(data: Dictionary) -> bool:
 		var team := int(e.get("team", 0))
 		var kind := str(e.get("t", "unit"))
 		var id := str(e.get("id", ""))
+		if kind == "unit":
+			id = GameData.migrate_unit_id(team, id)      # saves from before the separate-units update
 		if kind == "missile":
 			var md := GameData.def_for(team, "strategic", id)
 			if md.is_empty():

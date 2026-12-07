@@ -27,6 +27,7 @@ SpriteLib="*res://scripts/autoload/sprite_lib.gd"
 SaveManager="*res://scripts/autoload/save_manager.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 Radio="*res://scripts/autoload/radio.gd"
+UiFeel="*res://scripts/autoload/ui_feel.gd"
 
 [display]
 
@@ -36,6 +37,7 @@ window/stretch/mode="canvas_items"
 
 [rendering]
 
+textures/canvas_textures/default_texture_filter=2
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.04, 0.05, 0.04, 1)

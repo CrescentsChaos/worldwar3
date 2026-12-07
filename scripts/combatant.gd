@@ -150,6 +150,16 @@ var _scoot_n := 0
 var _halt_fire := false         # must (almost) stop to shoot
 var _setup_need := 0.0          # seconds standing still before the weapon can fire
 var _flag_pole: Node2D = null
+var _orb_best := INF            # closest distance to the point being steered at (anti-orbit watchdog)
+var _orb_acc := 0.0             # heading change accumulated without getting closer
+var _give_up_t := 0.0           # > 0: stop chasing a point it cannot reach (it was circling it)
+var _esc_t := 0.0               # > 0: backing away from whatever it is stuck on
+var _esc_dir := Vector2.ZERO
+var _esc_flip := 1.0
+var _esc_cd := 0.0
+var _blk_on := false            # this building is registered as an obstacle for vehicle path planning
+var _blk_pos := Vector2.ZERO
+var _blk_r := 0.0
 
 
 func setup(p_battle, p_kind: String, p_id: String, p_def: Dictionary, p_team: int) -> void:
@@ -248,7 +258,7 @@ func _ready() -> void:
 	add_to_group("combatants")
 	add_to_group("team%d" % team)
 	match layer:
-		"air": z_index = 30
+		"air": z_index = 28 if flight == "heli" else 31   # helicopters stay under planes
 		"missile": z_index = 40
 		"sub": z_index = 9
 		_:
@@ -270,6 +280,26 @@ func _ready() -> void:
 		fp.position = Vector2(radius * 0.40, -radius * 0.95 - 82.0)
 		add_child(fp)
 		_flag_pole = fp
+	_register_block()
+
+
+## Buildings are obstacles for vehicle path planning (map_grid.gd), so convoys drive around them instead of into them.
+func _register_block() -> void:
+	if kind == "unit" or kind == "strategic" or layer != "ground" or def.has("trap"):
+		return
+	var r := radius * 0.8
+	if r < 6.0:
+		return
+	_blk_pos = position
+	_blk_r = r
+	_blk_on = true
+	MapGrid.block_circle(_blk_pos, _blk_r, true)
+
+
+func _exit_tree() -> void:
+	if _blk_on:
+		_blk_on = false
+		MapGrid.block_circle(_blk_pos, _blk_r, false)
 
 
 func build_sprite() -> void:
@@ -279,13 +309,18 @@ func build_sprite() -> void:
 		shadow.queue_free()
 		shadow = null
 	var tex := SpriteLib.get_texture(str(def.get("sprite", id)), str(def.get("shape", "box")))
-	var s := float(def.get("size", 32)) * GameData.sprite_scale() / maxf(float(tex.get_width()), 1.0)
+	var vis := float(def.get("size", 32)) * GameData.sprite_scale()
+	if str(def.get("shape", "")) == "infantry":
+		vis *= float(GameData.settings.get("infantry_scale", 1.0))   # bigger soldiers on screen, hit radius unchanged
+	var s := vis / maxf(float(tex.get_width()), 1.0)
 	_base_scale = Vector2(s, s)
 	# the drop shadow is a plain sprite (no per-frame redraw of the whole unit)
-	if domain != "water" and domain != "sub" and not is_trap():
+	var is_building := kind == "structure" or kind == "national" or kind == "base"
+	if domain != "water" and domain != "sub" and not is_trap() and not is_building:   # buildings have no drop shadow
 		var air := layer == "air"
 		shadow = Sprite2D.new()
 		shadow.texture = tex
+		shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		shadow.scale = _base_scale
 		shadow.position = Vector2(9.0, 16.0) if air else Vector2(2.5, 4.0)
 		shadow.modulate = Color(0, 0, 0, 0.26 if air else 0.38)
@@ -293,6 +328,7 @@ func build_sprite() -> void:
 		add_child(shadow)
 	sprite = Sprite2D.new()
 	sprite.texture = tex
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	sprite.scale = _base_scale
 	_tint = SpriteLib.team_tint(team)
 	sprite.modulate = _tint
@@ -630,6 +666,8 @@ func _act(delta: float) -> void:
 		return
 	var speed := _speed()
 	var rng := _range()
+	if _give_up_t > 0.0:
+		_give_up_t -= delta
 	if is_fixed_wing():
 		_fly(delta, speed)
 		return
@@ -665,8 +703,8 @@ func _act(delta: float) -> void:
 		_move_toward(position + scoot_dir * 220.0, speed, delta)
 		return
 	if order == "move" and speed > 0.0:
-		if position.distance_to(order_pos) < _arrive_radius(22.0):
-			order = "hold"
+		if position.distance_to(order_pos) < _arrive_radius(22.0) or _give_up_t > 0.0:
+			order = "hold"                      # arrived (or it was circling the point and gives up)
 			if drop_set:
 				drop_set = false
 				unload_all()
@@ -677,15 +715,17 @@ func _act(delta: float) -> void:
 		return
 	if target != null and is_instance_valid(target) and not target.dead:
 		var d := position.distance_to(target.position) - target.radius
-		if d > rng:
-			if speed > 0.0 and order != "hold":
+		# a vehicle cannot drive into its target: once it touches it, it has arrived (no more circling a building)
+		var reach := maxf(rng, radius + 6.0) if _phys else rng
+		if d > reach:
+			if speed > 0.0 and order != "hold" and _give_up_t <= 0.0:
 				_move_toward(target.position, speed, delta)
 		else:
 			desired_angle = (target.position - position).angle()
 			_try_fire()
 	elif speed > 0.0:
 		target = null
-		if order == "hold":
+		if order == "hold" or _give_up_t > 0.0:
 			return
 		if order == "attack_move" and position.distance_to(order_pos) < _arrive_radius(28.0):
 			order = "hold"
@@ -848,11 +888,25 @@ func _drive(dir: Vector2, top: float, delta: float, brake_to: Vector2) -> void:
 	var foot := cls == "infantry"
 	if _idle_t > 0.35 and fwd < 4.0 and sprite != null and rotates:
 		hull = sprite.rotation              # start turning from wherever it was aiming
+		_orb_best = INF
+		_orb_acc = 0.0
+	var gd := dir.length()
+	if _esc_t > 0.0:
+		_esc_t -= delta                     # stuck on something: steer away from it for a moment
+		dir = _esc_dir * 120.0
+		gd = 120.0
 	var want := dir.angle()
 	var err := angle_difference(hull, want)
 	var aerr := absf(err)
 	var spd := top * _terrain_speed() * (slow_m if slow_t > 0.0 else 1.0)
 	var pivot := float(_mp.get("pivot", 0.0))
+	var turn := float(_mp.get("turn", 1.5))
+	# A wheeled vehicle closer to its aim point than its turning circle would orbit it forever.
+	# It swings round almost on the spot instead (a three-point turn) and then drives straight at it.
+	var swing := false
+	if not foot and pivot <= 0.0:
+		var r_turn := maxf(top * 0.6, 20.0) / maxf(turn, 0.2)
+		swing = (gd < r_turn * 2.2 and aerr > 0.7) or (_esc_t > 0.0 and aerr > 0.5)
 	if foot:
 		spd *= _gait_mult(delta)
 		spd *= clampf(1.0 - (aerr - 1.4) / 1.8, 0.4, 1.0)
@@ -860,6 +914,8 @@ func _drive(dir: Vector2, top: float, delta: float, brake_to: Vector2) -> void:
 		spd *= clampf(1.0 - (aerr - 0.4) / 0.9, 0.0, 1.0)       # turn on the spot first
 	else:
 		spd *= clampf(1.0 - (aerr - 0.3) / 1.5, 0.25, 1.0)      # creep round in an arc
+		if swing:
+			spd = minf(spd, top * 0.12)
 	var dec := top / maxf(float(_mp.get("brake", 1.0)), 0.05)
 	if brake_to.x > -90000.0:
 		var dist := position.distance_to(brake_to)
@@ -870,12 +926,26 @@ func _drive(dir: Vector2, top: float, delta: float, brake_to: Vector2) -> void:
 	else:
 		fwd = maxf(spd, fwd - dec * delta)
 	var sp_frac := clampf(fwd / maxf(top, 1.0), 0.0, 1.0)
-	var turn := float(_mp.get("turn", 1.5))
 	var rate := turn * clampf(sp_frac * 3.5, 0.0, 1.0)          # a wheeled vehicle can only steer while rolling
 	if pivot > 0.0:
 		rate = lerpf(pivot, turn, sp_frac)
-	hull = wrapf(hull + clampf(err, -rate * delta, rate * delta), -PI, PI)
+	elif swing:
+		rate = maxf(rate, turn * 0.5)
+	var dh := clampf(err, -rate * delta, rate * delta)
+	hull = wrapf(hull + dh, -PI, PI)
 	desired_angle = hull
+	# anti-orbit watchdog: more than a turn and a quarter of steering without getting any closer = give up the chase
+	if not foot and _esc_t <= 0.0:
+		if gd < _orb_best - 6.0 or gd > _orb_best + 140.0:
+			_orb_best = gd
+			_orb_acc = 0.0
+		else:
+			_orb_acc += absf(dh)
+			if _orb_acc > TAU * 1.25:
+				_orb_acc = 0.0
+				_orb_best = INF
+				_give_up_t = 3.0
+				path_t = 0.0
 	var v := Vector2.from_angle(hull) * fwd
 	if foot and not _sprint_hot():
 		# nobody walks a laser-straight line: a slow personal weave
@@ -885,9 +955,29 @@ func _drive(dir: Vector2, top: float, delta: float, brake_to: Vector2) -> void:
 	_apply_move(vel * delta)
 
 
+## Direction away from whatever a jammed vehicle is pressed against (buildings, other vehicles), turned a little
+## to alternating sides so that repeated attempts do not retry the same spot.
+func _escape_dir() -> Vector2:
+	var away := Vector2.ZERO
+	for cn in _nb:
+		if not is_instance_valid(cn):
+			continue
+		var c := cn as Combatant
+		if c == null or c.dead:
+			continue
+		var off := position - c.position
+		var d := off.length()
+		if d < radius + c.radius + 50.0:
+			away += off / maxf(d, 1.0) * (1.0 + 60.0 / maxf(d, 20.0))
+	if away.length() < 0.1:
+		away = -Vector2.from_angle(hull)
+	_esc_flip = -_esc_flip
+	return away.normalized().rotated(0.55 * _esc_flip)
+
+
 ## Speed factor of a soldier: walk, tactical sprint when no enemy is near, bound under fire, winded when tired.
 func _gait_mult(delta: float) -> float:
-	var run_k := float(def.get("run_mult", 1.12 if Motion.HEAVY_FOOT.has(id) else 1.3))
+	var run_k := float(def.get("run_mult", 1.12 if Motion.HEAVY_FOOT.has(str(def.get("archetype", id))) else 1.3))
 	if _sprint_hot():
 		stamina = minf(1.0, stamina + delta * 0.10)
 		return 0.64 * pace_k                    # bounding / crouched advance
@@ -918,6 +1008,7 @@ func _post_move(delta: float) -> void:
 		_still = 0.0
 		return
 	_idle_t += delta
+	_esc_t = 0.0
 	if fwd > 0.0:
 		var top := maxf(_speed(), 1.0)
 		fwd = maxf(0.0, fwd - top / maxf(float(_mp.get("brake", 1.0)), 0.05) * delta)
@@ -956,7 +1047,9 @@ func _path_level() -> int:
 		return draft
 	if domain == "amphib" or layer == "air" or _speed() <= 0.0:
 		return 0
-	return 5 if (cls == "infantry" or amphib_veh) else 4
+	if cls == "infantry":
+		return 5
+	return 6 if amphib_veh else 4
 
 
 ## The point to head for right now: the goal itself, or the next waypoint of a detour / sea route.
@@ -983,11 +1076,26 @@ func _steer(goal: Vector2, delta: float) -> Vector2:
 	var tol := 20.0
 	if domain == "water" or domain == "sub":
 		tol = maxf(20.0, radius * 0.9)          # big ships cannot hit a waypoint exactly: cut the corner
-	while path_i < last and position.distance_to(path[path_i]) < tol:
+	elif _phys and cls != "infantry":
+		# vehicles cannot hit a 20 px waypoint with a wide turning circle (they would orbit it): accept a wider ring
+		var r_t := maxf(_speed() * 0.6, 20.0) / maxf(float(_mp.get("turn", 1.5)), 0.2)
+		tol = clampf(radius * 0.7 + (r_t * 0.35 if float(_mp.get("pivot", 0.0)) <= 0.0 else 0.0), 20.0, 64.0)
+	while path_i < last and (position.distance_to(path[path_i]) < tol or (level >= 4 and _wp_passed(path_i))):
 		path_i += 1
-	if level >= 4 and path_i >= last and position.distance_to(path[last]) < 20.0:
+	if level >= 4 and path_i >= last and position.distance_to(path[last]) < maxf(tol, 20.0):
 		return goal
 	return path[path_i]
+
+
+## True when the unit has already driven past waypoint i (it is behind the line of travel): skip it.
+func _wp_passed(i: int) -> bool:
+	if i <= 0 or i >= path.size():
+		return false
+	var wp: Vector2 = path[i]
+	var seg: Vector2 = wp - path[i - 1]
+	if seg.length_squared() < 1.0:
+		return false
+	return (wp - position).dot(seg) < 0.0 and position.distance_to(wp) < 110.0
 
 
 ## Cross-country leg to the first road node, the road itself, then the cross-country leg to the goal.
@@ -1009,6 +1117,8 @@ func _terrain_speed() -> float:
 			if layer == "air":
 				return 1.0
 			var tm := Water.speed_mult(position, cls == "infantry" or amphib_veh)
+			if cls == "infantry":
+				tm *= MapGrid.foot_mult(position)          # forests slow soldiers down
 			if RoadNet.on_road(position):
 				return tm * road_mult
 			return tm * off_mult
@@ -1025,7 +1135,7 @@ func _can_stand(p: Vector2) -> bool:
 			return true
 	if layer == "air":
 		return true
-	return Water.land_ok(p, cls == "infantry" or amphib_veh)
+	return Water.land_ok(p, cls == "infantry" or amphib_veh) and MapGrid.walk_ok(p, cls == "infantry", radius)
 
 
 ## Moves by `step`, sliding along shores and river banks instead of entering forbidden terrain.
@@ -1042,8 +1152,14 @@ func _apply_move(step: Vector2, track: bool = true) -> void:
 	if track:
 		var want := step.length()
 		var dt := get_process_delta_time()
+		_esc_cd = maxf(0.0, _esc_cd - dt)
 		if want > 0.01 and position.distance_to(before) < want * 0.3:
 			jam_t += dt
+			if jam_t > 0.9 and _phys and cls != "infantry" and _esc_t <= 0.0 and _esc_cd <= 0.0:
+				_esc_t = 1.1                    # stuck on a building / tree line / other vehicle: back off and re-plan
+				_esc_cd = 2.5
+				_esc_dir = _escape_dir()
+				path_t = 0.0
 		else:
 			jam_t = maxf(0.0, jam_t - dt * 2.0)
 
@@ -1271,7 +1387,7 @@ func _try_fire() -> void:
 	battle.fire_projectile(self, target)
 	if abilities.has("shoot_scoot"):
 		_scoot_n += 1
-		if _scoot_n >= (1 if id == "mlrs" else 3) and (team == 1 or order == "auto" or order == "attack_move"):
+		if _scoot_n >= (1 if str(def.get("archetype", id)) == "mlrs" else 3) and (team == 1 or order == "auto" or order == "attack_move"):
 			_scoot_n = 0
 			scoot_t = 3.2
 			scoot_dir = away

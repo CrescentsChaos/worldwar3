@@ -324,3 +324,7 @@ Keys added: **R** rotate, **Z** ability, **M** radio mute, **Space** jump to las
 ## v9: weapons, naval / air transport, airdrops, modding guide
 See CHANGES_v9.md. New keys: **K** change weapon (infantry at a supply point), **Y** drop a supply crate, **G + click** also lands boats on a shore and sends cargo planes on an airdrop run.
 Adding nations, armies and units: **MODDING_GUIDE.md** (`python3 tools/new_army.py`, `python3 tools/check_data.py`).
+
+
+## v11: tile maps, collision, water
+See CHANGES_v11.md. **MAP_GUIDE.md** explains how to create and draw maps (in-game MAP EDITOR, PNG import, text grid).

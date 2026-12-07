@@ -65,4 +65,4 @@ static func halt_to_fire(d: Dictionary, abilities: Array) -> bool:
 static func setup_time(d: Dictionary, id: String) -> float:
 	if d.has("setup_time"):
 		return float(d["setup_time"])
-	return float(SETUP.get(id, 0.0))
+	return float(SETUP.get(str(d.get("archetype", id)), 0.0))

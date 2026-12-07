@@ -1,0 +1,213 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WW3 Data Studio</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#f2f1ec;--pn:#fff;--tx:#1c1d1a;--mu:#6b6c66;--ac:#2f5d3a;--act:#fff;--bd:#d6d4ca;--bad:#b3261e;--ok:#2f7d3a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14161a;--pn:#1d2024;--tx:#e6e6e1;--mu:#9a9b94;--ac:#7fc08a;--act:#10210f;--bd:#32363c;--bad:#ff8a80;--ok:#7fc08a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14161a;--pn:#1d2024;--tx:#e6e6e1;--mu:#9a9b94;--ac:#7fc08a;--act:#10210f;--bd:#32363c;--bad:#ff8a80;--ok:#7fc08a;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column}
+header{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--pn);border-bottom:1px solid var(--bd)}
+header h1{font-size:15px;margin:0 8px 0 0}#st{color:var(--mu);font-size:12px;flex:1;min-width:140px}
+nav{display:flex;gap:4px}
+button,.btn{font:inherit;background:var(--pn);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:5px 10px;cursor:pointer}
+button.on,button.pri,.btn.pri{background:var(--ac);color:var(--act);border-color:var(--ac)}button.del{color:var(--bad)}
+.wrap{flex:1;display:flex;min-height:0}
+aside{width:270px;max-width:40%;border-right:1px solid var(--bd);background:var(--pn);display:flex;flex-direction:column;min-height:0}
+.list{flex:1;overflow:auto}.it{padding:6px 12px;border-bottom:1px solid var(--bd);cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.it.on{background:var(--ac);color:var(--act)}.it small{color:var(--mu)}.it.on small{color:inherit;opacity:.8}
+.add{padding:10px;border-top:1px solid var(--bd);display:grid;gap:6px}
+main{flex:1;overflow:auto;padding:14px;min-width:0}
+input,select,textarea{font:inherit;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:6px;padding:5px 7px;width:100%}
+textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px;min-height:90px}.bad{border-color:var(--bad)!important}
+label{display:grid;gap:2px;font-size:12px;color:var(--mu)}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:10px 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.chk{width:96px;height:96px;border:1px solid var(--bd);border-radius:6px;background:repeating-conic-gradient(#8884 0 25%,#0000 0 50%) 0 0/12px 12px;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:11px;color:var(--mu);text-align:center}
+.chk img{max-width:100%;max-height:100%;image-rendering:pixelated}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.card{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:8px;display:grid;gap:4px;font-size:12px}.card .chk{width:100%}.card.miss{border-color:var(--bad)}
+.drop{border:2px dashed var(--bd);border-radius:10px;padding:26px;text-align:center;color:var(--mu);margin:10px 0}
+.tag{font-size:10px;border:1px solid currentColor;border-radius:4px;padding:0 4px}
+.ok{color:var(--ok)}.er{color:var(--bad)}h2{margin:0 0 4px;font-size:17px}
+details.pb{background:var(--pn);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;margin-bottom:12px}details.pb summary{cursor:pointer}details.pb textarea{margin-top:8px;min-height:130px}
+@media(max-width:700px){.wrap{flex-direction:column}aside{width:100%;max-width:none;max-height:42%;border-right:0;border-bottom:1px solid var(--bd)}}
+</style></head><body>
+<header><h1>WW3 Data Studio</h1>
+<nav><button data-v="nations">Nations</button><button data-v="units">Units</button><button data-v="sprites">Sprites</button><button data-v="check">Check</button></nav>
+<span id="st"></span>
+<label class="btn pri" style="display:inline-block">Load ww3.zip<input type="file" id="zipin" accept=".zip" hidden></label>
+<label class="btn pri" style="display:inline-block">Load JSON files<input type="file" id="jsonin" accept=".json,application/json" multiple hidden></label>
+<label class="btn pri" style="display:inline-block">Load folder / sprites<input type="file" id="dirin" webkitdirectory multiple hidden></label>
+<button data-a="export" data-p="patch">Patch zip</button><button data-a="export" data-p="full">Full zip</button></header>
+<div class="wrap"><aside id="side"></aside><main id="ed"></main></div>
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const S={ready:false,zip:null,fac:{},uf:{},weapons:{},sprites:{},flags:{},newA:{},touched:new Set(),del:new Set(),view:'nations',nid:null,scope:'__slots',sel:null,q:''};
+const FIELDS=[['name','t'],['class','t'],['specs','t'],['tab','t'],['role','t'],['cost','n'],['hp','n'],['armor','n'],['speed','n'],['size','n'],['range','n'],['damage','n'],['cooldown','n'],['weapon','t'],['requires','t'],['seats','n'],['sprite','t']];
+const fp=i=>`data/factions/${i}.json`,up=f=>`data/units/${f}.json`;
+const touch=p=>{S.touched.add(p);status()};
+function slots(){const o={};for(const[f,d]of Object.entries(S.uf)){if(S.fac[f])continue;for(const[k,v]of Object.entries(d))o[k]={file:f,v}}return o}
+function getU(s){if(!s)return null;if(s.kind=='slot')return S.uf[s.file]?.[s.id];const f=S.fac[s.fid];return(s.kind=='roster'?f?.roster:f?.units)?.[s.id]}
+function parent(s){const u=getU(s),sl=slots();return s.kind=='slot'?{}:(sl[s.kind=='roster'?s.id:u.from]?.v||{})}
+const spName=s=>getU(s).sprite||(s.kind=='slot'?s.id:s.fid+'_'+s.id);
+const touchU=s=>touch(s.kind=='slot'?up(s.file):fp(s.fid));
+function setK(o,k,v){if(v===undefined||v===''||(Array.isArray(v)&&!v.length))delete o[k];else o[k]=v}
+function status(){$('#st').textContent=S.ready?`${Object.keys(S.fac).length} nations · ${Object.keys(slots()).length} slots · ${S.touched.size} data files changed · ${Object.keys(S.sprites).length} sprites loaded · ${Object.keys(S.newA).length} new images`:'Load ww3.zip or your JSON files (or drop them anywhere) to begin'}
+const toPng=f=>new Promise(r=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);r(c.toDataURL('image/png'))};i.src=URL.createObjectURL(f)});
+function addImg(kind,name,url){(kind=='flag'?S.flags:S.sprites)[name]=url;S.newA[`assets/${kind=='flag'?'flags':'sprites'}/${name}.png`]=url;status()}
+
+async function loadZip(file){
+ const z=await JSZip.loadAsync(file);let hasData=false;z.forEach(p=>{if(/(^|\/)data\/(factions|units)\/[^/]+\.json$/.test(p))hasData=true});
+ if(hasData||!S.ready)Object.assign(S,{ready:true,zip:z,fac:{},uf:{},weapons:{},newA:{},touched:new Set(),del:new Set(),nid:null,sel:null});
+ const jobs=[];z.forEach((p,f)=>{if(f.dir)return;let m;
+  if(m=p.match(/data\/factions\/([^/]+)\.json$/))jobs.push(f.async('string').then(t=>S.fac[m[1]]=JSON.parse(t)));
+  else if(m=p.match(/data\/units\/([^/]+)\.json$/))jobs.push(f.async('string').then(t=>S.uf[m[1]]=JSON.parse(t)));
+  else if(/data\/weapons\.json$/.test(p))jobs.push(f.async('string').then(t=>S.weapons=JSON.parse(t)));
+  else if(m=p.match(/assets\/sprites\/(?:.*\/)?([^/]+)\.png$/))jobs.push(f.async('base64').then(b=>S.sprites[m[1]]='data:image/png;base64,'+b));
+  else if(m=p.match(/assets\/flags\/(?:.*\/)?([^/]+)\.png$/))jobs.push(f.async('base64').then(b=>S.flags[m[1]]='data:image/png;base64,'+b));});
+ await Promise.all(jobs);S.ready=true;S.nid=S.nid||Object.keys(S.fac).sort()[0];render()}
+$('#zipin').onchange=e=>e.target.files[0]&&loadZip(e.target.files[0]);
+async function loadJson(files,quiet){
+ for(const f of files){let o;try{o=JSON.parse(await f.text())}catch{continue}
+  if(!o||typeof o!='object'||Array.isArray(o))continue;
+  const id=f.name.replace(/\.json$/i,''),rel=f.webkitRelativePath||'',vals=Object.values(o),isU=v=>v&&typeof v=='object';
+  if(id=='weapons'||(vals.length&&vals.every(v=>isU(v)&&v.dmg!=null)))S.weapons=o;
+  else if(/factions\//.test(rel)||o.strategies||o.roster||(o.era&&o.name)){S.fac[id]=o;S.del.delete(fp(id));if(!quiet)touch(fp(id))}
+  else if(vals.length&&vals.every(v=>isU(v)&&(v.hp!=null||v.tab||v.role||v.from))){S.uf[id]=o;if(!quiet)touch(up(id))}}
+ S.ready=true;S.nid=S.nid||Object.keys(S.fac).sort()[0];render()}
+$('#jsonin').onchange=e=>{loadJson([...e.target.files]);e.target.value=''};
+$('#dirin').onchange=async e=>{const fs=[...e.target.files],rd=f=>new Promise(r=>{const x=new FileReader();x.onload=()=>r(x.result);x.readAsDataURL(f)});
+ const js=fs.filter(f=>/\.json$/i.test(f.name)&&/(^|\/)data\//.test(f.webkitRelativePath));
+ if(js.length)await loadJson(js,true);
+ for(const f of fs){if(!/\.png$/i.test(f.name))continue;const rel=f.webkitRelativePath,n=f.name.replace(/\.png$/i,'');
+  if(/(^|\/)flags\//.test(rel))S.flags[n]=await rd(f);else if(/(^|\/)sprites\//.test(rel)||rel.split('/').length==2)S.sprites[n]=await rd(f)}
+ S.ready=true;S.nid=S.nid||Object.keys(S.fac).sort()[0];e.target.value='';render()};
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();const f=[...e.dataTransfer.files];const z=f.find(x=>/\.zip$/i.test(x.name)),j=f.filter(x=>/\.json$/i.test(x.name));if(z)loadZip(z);else if(j.length)loadJson(j);else if(S.ready)f.forEach(async x=>{addImg('sprite',x.name.replace(/\.\w+$/,''),await toPng(x));render()})});
+
+function render(){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==S.view));status();
+ if(!S.ready){$('#side').innerHTML='';$('#ed').innerHTML='<div class="drop">Drop <b>ww3.zip</b> or your <b>JSON files</b> here (data/factions/*.json, data/units/*.json, weapons.json), or use the Load buttons.<br>Everything is edited in your browser; export a patch zip and unzip it over your project.</div>';return}
+ ({nations:vNations,units:vUnits,sprites:vSprites,check:vCheck})[S.view]()}
+
+function vNations(){const ids=Object.keys(S.fac).sort();
+ $('#side').innerHTML=`<div class="list">${ids.map(i=>`<div class="it ${S.nid==i?'on':''}" data-a="nsel" data-p="${i}">${E(S.fac[i].name||i)}<small>${i}</small></div>`).join('')}</div>
+ <div class="add"><b>New nation</b><input id="nn_id" placeholder="id, e.g. poland"><input id="nn_name" placeholder="Display name"><label>Copy from<select id="nn_from">${ids.map(i=>`<option>${i}`).join('')}</select></label><button class="pri" data-a="nadd">Create nation</button></div>`;
+ const f=S.fac[S.nid];if(!f){$('#ed').innerHTML=pasteN();return}
+ const inp=(k,l,t)=>`<label>${l}<input data-f="${k}" data-t="${t||'t'}" value="${E(Array.isArray(f[k])?f[k].join(', '):f[k])}"></label>`;
+ $('#ed').innerHTML=`<h2>${E(f.name)} <small style="color:var(--mu)">${S.nid}</small></h2>
+ <div class="g">${inp('name','Name')}${inp('short','Short code (flag label)')}${inp('era','Era')}${inp('tagline','Tagline')}${inp('income','Income x','n')}${inp('money','Start money x','n')}${inp('ban','Banned slots (comma)','a')}</div>
+ <label>Description<textarea data-f="desc" data-t="t">${E(f.desc)}</textarea></label>
+ <div class="row"><div class="chk">${S.flags[S.nid]?`<img src="${S.flags[S.nid]}">`:'drawn flag'}</div><div><b>Flag</b> (assets/flags/${S.nid}.png)<br><label class="btn" style="display:inline-block">Upload flag<input type="file" accept="image/*" hidden data-up="flag"></label></div>
+ <span style="flex:1"></span><button data-a="ndup">Duplicate</button><button class="del" data-a="ndel">Delete nation</button></div>
+ <label>Army mods (JSON)<textarea data-j="mods">${E(JSON.stringify(f.mods||[],null,1))}</textarea></label>
+ <label>Name overrides: slot id → name (JSON)<textarea data-j="names">${E(JSON.stringify(f.names||{},null,1))}</textarea></label>
+ <label>Strategies (JSON)<textarea data-j="strategies" style="min-height:220px">${E(JSON.stringify(f.strategies||{},null,1))}</textarea></label>
+ <div class="row"><button data-a="goto-units" data-p="${S.nid}">Edit this nation’s units →</button></div>
+ ${pasteN()}`}
+
+function vUnits(){const sl=slots(),ids=Object.keys(S.fac).sort(),sc=S.scope,f=S.fac[sc];let items=[];
+ if(sc=='__slots')items=Object.entries(sl).map(([k,x])=>({kind:'slot',id:k,file:x.file,v:x.v,tag:x.file}));
+ else if(f){items=[...Object.keys(f.roster||{}).map(k=>({kind:'roster',fid:sc,id:k,v:f.roster[k],tag:'override'})),...Object.keys(f.units||{}).map(k=>({kind:'excl',fid:sc,id:k,v:f.units[k],tag:'exclusive'}))]}
+ const q=S.q.toLowerCase();items=items.filter(i=>!q||(i.id+' '+(i.v.name||'')).toLowerCase().includes(q));
+ const same=i=>S.sel&&S.sel.kind==i.kind&&S.sel.id==i.id&&S.sel.fid==i.fid;
+ const addForm=sc=='__slots'?`<b>New slot (every nation)</b><input id="nu_id" placeholder="slot id"><label>Copy from<select id="nu_from">${Object.keys(sl).sort().map(k=>`<option>${k}`).join('')}</select></label><button class="pri" data-a="uadd">Create slot</button>`
+ :`<b>Exclusive unit</b><input id="nu_id" placeholder="unit id"><label>Based on slot<select id="nu_from">${Object.keys(sl).sort().map(k=>`<option>${k}`).join('')}</select></label><button class="pri" data-a="uadd">Create exclusive unit</button>
+ <label>Override a slot<select id="nu_ov">${Object.keys(sl).filter(k=>!f?.roster?.[k]).sort().map(k=>`<option>${k}`).join('')}</select></label><button data-a="uov">Add roster override</button>`;
+ $('#side').innerHTML=`<div style="padding:8px;display:grid;gap:6px"><select data-a="scope"><option value="__slots">Generic slots (all nations)</option>${ids.map(i=>`<option value="${i}" ${sc==i?'selected':''}>${E(S.fac[i].name)}</option>`).join('')}</select><input id="uq" placeholder="Filter…" value="${E(S.q)}"></div>
+ <div class="list">${items.map(i=>`<div class="it ${same(i)?'on':''}" data-a="usel" data-k="${i.kind}" data-p="${i.id}" data-f="${i.file||''}"><span style="display:flex;gap:6px;align-items:center">${thumb(i)}${E(i.v.name||i.id)}</span><small>${i.id} · ${i.tag}</small></div>`).join('')}</div><div class="add">${addForm}</div>`;
+ const ed=$('#ed'),u=getU(S.sel);if(!u){ed.innerHTML=pasteBox()+'<div class="drop">Pick a unit on the left, or paste JSON above.</div>';return}
+ const par=parent(S.sel),sn=spName(S.sel);
+ ed.innerHTML=pasteBox()+`<h2>${E(u.name||S.sel.id)} <small style="color:var(--mu)">${S.sel.id}</small></h2>
+ <div class="row"><div class="chk">${S.sprites[sn]?`<img src="${S.sprites[sn]}">`:'no sprite<br>'+E(sn)}</div><div>Sprite file: <b>assets/sprites/${E(sn)}.png</b><br><label class="btn" style="display:inline-block;margin-top:6px">Upload sprite<input type="file" accept="image/*" hidden data-up="unit"></label></div><span style="flex:1"></span><button data-a="udup">Duplicate</button><button class="del" data-a="udel">Delete</button></div>
+ ${S.sel.kind=='excl'?`<div class="row">Based on slot: <input data-u="from" data-t="t" value="${E(u.from)}" style="width:200px"></div>`:''}
+ <div class="g">${FIELDS.map(([k,t])=>`<label>${k}<input data-u="${k}" data-t="${t}" value="${E(u[k])}" placeholder="${E(par[k]??'')}"></label>`).join('')}</div>
+ <label>desc<textarea data-u="desc" data-t="t" placeholder="${E(par.desc??'')}">${E(u.desc)}</textarea></label>
+ <label>Full JSON (any engine field: pierce, vs, splash, proj, cargo, supply_cap, flight…)<textarea id="raw" data-uj="1" style="min-height:200px">${E(JSON.stringify(u,null,1))}</textarea></label>`}
+
+function vSprites(){const names={};const ref=(n,w)=>(names[n]??=[]).push(w);
+ for(const[k,x]of Object.entries(slots()))ref(x.v.sprite||k,k);
+ for(const[fid,f]of Object.entries(S.fac)){for(const k in f.roster||{})ref(f.roster[k].sprite||fid+'_'+k,fid+'/'+k);for(const k in f.units||{})ref(f.units[k].sprite||fid+'_'+k,fid+'/'+k)}
+ for(const n in S.sprites)names[n]??=[];
+ const all=Object.keys(names).sort(),miss=all.filter(n=>!S.sprites[n]).length;
+ $('#side').innerHTML=`<div class="add" style="border:0"><b>Sprites</b><span>${all.length} names · <span class="er">${miss} missing</span></span><label class="btn pri" style="text-align:center">Add images (name = file name)<input type="file" multiple accept="image/*" hidden data-up="bulk"></label><label>Show<select data-a="sfilter"><option value="">All</option><option ${S.sf=='m'?'selected':''} value="m">Missing only</option></select></label><small>Tip: drop image files anywhere on the page too. Top-down, facing right.</small></div>`;
+ $('#ed').innerHTML=`<div class="cards">${all.filter(n=>S.sf!='m'||!S.sprites[n]).map(n=>`<div class="card ${S.sprites[n]?'':'miss'}"><div class="chk">${S.sprites[n]?`<img src="${S.sprites[n]}">`:'missing'}</div><b style="word-break:break-all">${E(n)}</b><span style="color:var(--mu)">${names[n].length?E(names[n].slice(0,2).join(', '))+(names[n].length>2?' +'+(names[n].length-2):''):'unused'}</span><label class="btn" style="text-align:center">${S.sprites[n]?'Replace':'Upload'}<input type="file" accept="image/*" hidden data-up="one" data-n="${E(n)}"></label></div>`).join('')}</div>`}
+
+function vCheck(){const sl=slots(),out=[],w=(t,m)=>out.push([t,m]),hasSp=Object.keys(S.sprites).length>0;
+ if(!hasSp)w('wn','No sprites loaded: use Load folder / sprites and pick your assets/sprites folder (or the whole project folder).');
+ for(const[fid,f]of Object.entries(S.fac)){const own=new Set([...Object.keys(sl),...Object.keys(f.units||{})]);
+  if(!f.name)w('er',`${fid}: missing name`);if(!f.strategies||!Object.keys(f.strategies).length)w('er',`${fid}: needs at least one strategy`);
+  for(const b of f.ban||[])if(!sl[b])w('er',`${fid}: bans unknown slot ${b}`);
+  for(const k in f.roster||{})if(!sl[k])w('er',`${fid}: roster row ${k} matches no slot`);
+  for(const k in f.units||{}){const u=f.units[k];if(u.from&&!sl[u.from])w('er',`${fid}/${k}: unknown "from" slot ${u.from}`)}
+  const rows=[...Object.entries(f.roster||{}),...Object.entries(f.units||{})];
+  for(const[k,u]of rows){if(u.weapon&&!S.weapons[u.weapon])w('er',`${fid}/${k}: unknown weapon ${u.weapon}`);const n=u.sprite||fid+'_'+k;if(hasSp&&!S.sprites[n])w('wn',`${fid}/${k}: sprite ${n}.png missing (placeholder used)`);if(u.cost==null&&!(sl[k]||sl[u.from]))w('er',`${fid}/${k}: no cost`)}
+  for(const[sn,st]of Object.entries(f.strategies||{}))for(const e of st.setup||[])if(!own.has(e[1])&&!['structure','strategic'].includes(e[0]))w('er',`${fid}/${sn}: setup uses unknown unit ${e[1]}`)}
+ for(const[k,x]of Object.entries(sl)){if(x.v.weapon&&!S.weapons[x.v.weapon])w('er',`slot ${k}: unknown weapon ${x.v.weapon}`)}
+ $('#side').innerHTML=`<div class="add" style="border:0"><b>Data check</b><span class="er">${out.filter(o=>o[0]=='er').length} errors</span><span>${out.filter(o=>o[0]=='wn').length} warnings</span></div>`;
+ $('#ed').innerHTML=out.length?out.map(([t,m])=>`<div class="${t=='er'?'er':''}">${t=='er'?'✕':'!'} ${E(m)}</div>`).join(''):'<div class="ok">✓ Everything checks out.</div>'}
+
+async function exp(mode){if(!S.ready)return;const full=mode=='full'&&S.zip,z=full?S.zip:new JSZip();
+ for(const p of S.touched){let m,o;if(m=p.match(/factions\/(.+)\.json/))o=S.fac[m[1]];else if(m=p.match(/units\/(.+)\.json/))o=S.uf[m[1]];if(o)z.file(p,JSON.stringify(o,null,1)+'\n')}
+ for(const[p,u]of Object.entries(S.newA))z.file(p,u.split(',')[1],{base64:true});
+ if(full)S.del.forEach(p=>z.remove(p));
+ const b=await z.generateAsync({type:'blob',compression:'DEFLATE'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=full?'ww3_modified.zip':'ww3_patch.zip';a.click()}
+
+const thumb=i=>{const n=i.v.sprite||(i.kind=='slot'?i.id:i.fid+'_'+i.id);return S.sprites[n]?`<img src="${S.sprites[n]}" style="width:22px;height:22px;object-fit:contain">`:'<span style="width:22px"></span>'};
+const slug=s=>String(s||'').toLowerCase().replace(/[^a-z0-9_]+/g,'_').replace(/^_+|_+$/g,'');
+function pj(t){t=t.trim();if(!t)throw Error('Nothing to paste');try{return JSON.parse(t)}catch(e){try{return JSON.parse('{'+t.replace(/,\s*$/,'')+'}')}catch{throw e}}}
+const msgH=()=>`<span class="${S.pmok?'ok':'er'}">${E(S.pmsg||'')}</span>`;
+const pasteBox=()=>`<details class="pb" ${S.pasteOpen?'open':''} ontoggle="S.pasteOpen=this.open"><summary><b>Paste JSON</b> (one unit, a map of units, or a roster/units block)</summary><textarea id="pj" placeholder='{"name":"My Tank","hp":400,...}   or   "tank": {...}'></textarea><div class="row"><label>Apply as<select id="pm">${S.sel?'<option value="merge">Merge into selected unit</option><option value="replace">Replace selected unit</option>':''}<option value="new">New unit</option></select></label><label>New id (optional)<input id="pid" placeholder="auto from name"></label><button class="pri" data-a="upaste">Apply</button>${msgH()}</div></details>`;
+const pasteN=()=>`<details class="pb" ${S.pasteOpen?'open':''} ontoggle="S.pasteOpen=this.open"><summary><b>Paste nation JSON</b></summary><textarea id="pj" placeholder="whole content of a data/factions/&lt;id&gt;.json"></textarea><div class="row"><label>Nation id<input id="pid" placeholder="auto from name"></label><button class="pri" data-a="npaste">Add / replace nation</button>${msgH()}</div></details>`;
+function putUnit(id,o){if(S.scope=='__slots'){const sl=slots();let file=sl[id]?.file||S.sel?.file||Object.keys(S.uf).find(k=>!S.fac[k]);if(!file){S.uf.custom={};file='custom'}S.uf[file][id]=o;touch(up(file));return{kind:'slot',id,file}}
+ const f=S.fac[S.scope];if(!f)throw Error('Pick a scope first');
+ if((slots()[id]&&!f.units?.[id])||f.roster?.[id]){(f.roster??={})[id]=o;touch(fp(S.scope));return{kind:'roster',id,fid:S.scope}}
+ (f.units??={})[id]=o;touch(fp(S.scope));return{kind:'excl',id,fid:S.scope}}
+function pasteUnits(){try{const o=pj($('#pj').value),mode=$('#pm').value,hid=slug($('#pid').value),isO=v=>v&&typeof v=='object'&&!Array.isArray(v);let n=0,sel=null;
+ if(!isO(o))throw Error('Expected a JSON object');
+ if(o.roster||o.units){const f=S.fac[S.scope];if(!f)throw Error('Choose a nation in the scope menu first');for(const k in o.roster||{}){(f.roster??={})[k]=o.roster[k];n++}for(const k in o.units||{}){(f.units??={})[k]=o.units[k];n++}touch(fp(S.scope))}
+ else{const vals=Object.values(o);
+  if(vals.length&&vals.every(isO)&&typeof o.name!='string'){for(const k in o){sel=putUnit(slug(k)||k,o[k]);n++}}
+  else if(mode!='new'&&S.sel){const s=S.sel,c=s.kind=='slot'?S.uf[s.file]:s.kind=='roster'?S.fac[s.fid].roster:S.fac[s.fid].units;c[s.id]=mode=='merge'?{...c[s.id],...o}:o;touchU(s);n=1}
+  else{sel=putUnit(hid||slug(o.id||o.name)||'new_unit',o);n=1}}
+ if(sel)S.sel=sel;S.pmsg=`✓ ${n} unit${n==1?'':'s'} applied`;S.pmok=1}catch(e){S.pmsg='✕ '+e.message;S.pmok=0}
+ S.pasteOpen=true;render()}
+function pasteNation(){try{const o=pj($('#pj').value);if(!o||typeof o!='object'||Array.isArray(o))throw Error('Expected a nation object');const id=slug($('#pid').value)||slug(o.name)||'new_nation';S.fac[id]=o;S.del.delete(fp(id));touch(fp(id));S.nid=id;S.pmsg=`✓ nation "${id}" saved`;S.pmok=1}catch(e){S.pmsg='✕ '+e.message;S.pmok=0}S.pasteOpen=true;render()}
+function uniq(o,id){let n=id,i=2;while(o[n])n=id+'_'+i++;return n}
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-a],[data-v]');if(!t)return;
+ if(t.dataset.v){S.view=t.dataset.v;S.pmsg='';return render()}
+ const a=t.dataset.a,p=t.dataset.p;
+ if(a=='upaste')return pasteUnits();if(a=='npaste')return pasteNation();
+ if(a=='export')return exp(p);
+ if(a=='nsel'){S.nid=p;render()}
+ if(a=='nadd'){const id=$('#nn_id').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'_');if(!id||S.fac[id])return;const c=structuredClone(S.fac[$('#nn_from').value]);c.name=$('#nn_name').value||id;S.fac[id]=c;S.del.delete(fp(id));touch(fp(id));S.nid=id;render()}
+ if(a=='ndup'){const id=uniq(S.fac,S.nid+'_copy');S.fac[id]=structuredClone(S.fac[S.nid]);S.fac[id].name+=' (copy)';touch(fp(id));S.nid=id;render()}
+ if(a=='ndel'){if(t.dataset.sure){delete S.fac[S.nid];S.del.add(fp(S.nid));S.touched.delete(fp(S.nid));S.nid=Object.keys(S.fac)[0];render()}else{t.dataset.sure=1;t.textContent='Click again to delete'}}
+ if(a=='goto-units'){S.scope=p;S.sel=null;S.view='units';render()}
+ if(a=='usel'){S.sel={kind:t.dataset.k,id:p,fid:S.scope=='__slots'?undefined:S.scope,file:t.dataset.f||undefined};render()}
+ if(a=='uadd'){const id=$('#nu_id').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'_'),fr=$('#nu_from').value,sl=slots();if(!id||sl[id]||(S.scope=='__slots'&&!sl[fr]))return;
+  if(S.scope=='__slots'){const file=sl[fr].file,c=structuredClone(sl[fr].v);c.name=id;S.uf[file][id]=c;S.sel={kind:'slot',id,file};touch(up(file))}
+  else{const f=S.fac[S.scope];(f.units??={})[id]={from:fr,name:id,sprite:S.scope+'_'+id};S.sel={kind:'excl',id,fid:S.scope};touch(fp(S.scope))}render()}
+ if(a=='uov'){const k=$('#nu_ov').value,f=S.fac[S.scope];if(!k)return;(f.roster??={})[k]={name:f.names?.[k]||slots()[k].v.name};S.sel={kind:'roster',id:k,fid:S.scope};touch(fp(S.scope));render()}
+ if(a=='udup'){const s=S.sel,u=structuredClone(getU(s));let tgt=s.kind=='slot'?S.uf[s.file]:(S.fac[s.fid].units??={});const id=uniq(tgt,s.id+'_copy');if(s.kind=='roster'){S.fac[s.fid].units??={};tgt=S.fac[s.fid].units;u.from=s.id}u.name=(u.name||s.id)+' (copy)';delete u.sprite;tgt[id]=u;S.sel=s.kind=='slot'?{...s,id}:{kind:'excl',id,fid:s.fid};touchU(S.sel);render()}
+ if(a=='udel'){if(t.dataset.sure){const s=S.sel,o=s.kind=='slot'?S.uf[s.file]:s.kind=='roster'?S.fac[s.fid].roster:S.fac[s.fid].units;delete o[s.id];touchU(s);S.sel=null;render()}else{t.dataset.sure=1;t.textContent='Click again to delete'}}
+});
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.dataset.a=='scope'){S.scope=t.value;S.sel=null;render()}
+ if(t.dataset.a=='sfilter'){S.sf=t.value;render()}
+ const fs=[...(t.files||[])];if(!fs.length)return;
+ if(t.dataset.up=='flag')addImg('flag',S.nid,await toPng(fs[0]));
+ else if(t.dataset.up=='unit'){const n=spName(S.sel);addImg('sprite',n,await toPng(fs[0]));if(S.sel.kind!='slot'){getU(S.sel).sprite=n;touchU(S.sel)}}
+ else if(t.dataset.up=='one')addImg('sprite',t.dataset.n,await toPng(fs[0]));
+ else if(t.dataset.up=='bulk')for(const x of fs)addImg('sprite',x.name.replace(/\.\w+$/,''),await toPng(x));
+ else return;render()});
+document.addEventListener('input',e=>{const t=e.target;
+ if(t.id=='uq'){S.q=t.value;const c=t.selectionStart;vUnits();const n=$('#uq');n.focus();n.setSelectionRange(c,c);return}
+ const cv=()=>t.dataset.t=='n'?(t.value===''?undefined:Number(t.value)):t.dataset.t=='a'?t.value.split(',').map(s=>s.trim()).filter(Boolean):t.value;
+ if(t.dataset.f&&S.view=='nations'){setK(S.fac[S.nid],t.dataset.f,cv());touch(fp(S.nid))}
+ else if(t.dataset.j){try{S.fac[S.nid][t.dataset.j]=JSON.parse(t.value);t.classList.remove('bad');touch(fp(S.nid))}catch{t.classList.add('bad')}}
+ else if(t.dataset.u){const u=getU(S.sel);setK(u,t.dataset.u,cv());touchU(S.sel);const r=$('#raw');if(r)r.value=JSON.stringify(u,null,1)}
+ else if(t.dataset.uj){try{const o=JSON.parse(t.value),s=S.sel,c=s.kind=='slot'?S.uf[s.file]:s.kind=='roster'?S.fac[s.fid].roster:S.fac[s.fid].units;c[s.id]=o;t.classList.remove('bad');touchU(s)}catch{t.classList.add('bad')}}});
+render();
+</script></body></html>

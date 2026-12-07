@@ -55,17 +55,53 @@ func get_texture(id: String, shape: String = "box") -> Texture2D:
 	return tex
 
 
+## Builds a texture WITH mipmaps. Without them a large picture drawn small (a 1024 px soldier shown at 14 px) is
+## sampled at a few random pixels and looks jagged / pixelated. Used for every picture the game loads from disk.
+static func mip_texture(img: Image) -> Texture2D:
+	if img == null or img.is_empty():
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	img.fix_alpha_edges()   # stops dark halos around transparent edges when the picture is shrunk
+	if not img.has_mipmaps():
+		img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+## Same for pictures that ship inside the project (res://), whose import settings may have mipmaps switched off.
+static func mip_resource(tex: Texture2D) -> Texture2D:
+	if tex == null or tex is ImageTexture:
+		return tex
+	var img := tex.get_image()
+	if img == null or img.is_empty() or img.has_mipmaps():
+		return tex
+	return mip_texture(img)
+
+
+## A separate unit (e.g. "b2a_spirit") first looks for its OWN picture; if there is none it falls back to the picture of the
+## generic slot / old roster art it was built from ("sprite_alias" in its data), so existing art keeps working.
 func _load_real(id: String) -> Texture2D:
+	var tex: Texture2D = _load_file(id)
+	if tex == null:
+		var alias: String = GameData.sprite_alias(id)
+		if alias != "" and alias != id:
+			tex = _load_file(alias)
+	return tex
+
+
+func _load_file(id: String) -> Texture2D:
 	var upath := USER_DIR + id + ".png"
 	if FileAccess.file_exists(upath):
 		var img := Image.load_from_file(upath)
 		if img != null and not img.is_empty():
-			return ImageTexture.create_from_image(img)
+			return mip_texture(img)
 	var rpath := RES_DIR + id + ".png"
 	if ResourceLoader.exists(rpath):
 		var res: Resource = load(rpath)
 		if res is Texture2D:
-			return res
+			return mip_resource(res as Texture2D)
 	return null
 
 

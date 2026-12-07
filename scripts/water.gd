@@ -9,7 +9,8 @@ extends RefCounted
 ##             3 sea / bay (deep: ships only)
 ## Ships have a "draft" = the lowest kind they can sail on
 ## (boats 1, destroyers and missile boats 2, big ships and submarines 3).
-## Path levels used by find_path(): 1-3 = ship drafts, 4 = land vehicles, 5 = infantry.
+## Path levels used by find_path(): 1-3 = ship drafts, 4 = land vehicles, 5 = infantry, 6 = amphibious vehicles.
+## Levels 4-6 also avoid trees, rocks and buildings (see map_grid.gd).
 
 const W := 6400
 const CELL := 16
@@ -31,7 +32,7 @@ static var kinds := PackedByteArray()
 static var bridge_cells := PackedByteArray()
 static var waterways: Array = []       # [PackedVector2Array points, float width, int kind]
 static var bridge_rects: Array = []    # Rect2
-static var _astars: Array = [null, null, null, null, null, null]
+static var _astars: Array = [null, null, null, null, null, null, null]
 static var _shores: Array = [null, null, null, null]
 static var cfg: Dictionary = {}        # the map definition (data/maps/<id>.json); empty / procedural = the classic layout
 
@@ -49,7 +50,7 @@ static func configure(m: Dictionary) -> void:
 	bridge_cells = PackedByteArray()
 	waterways = []
 	bridge_rects = []
-	_astars = [null, null, null, null, null, null]
+	_astars = [null, null, null, null, null, null, null]
 	_shores = [null, null, null, null]
 	ensure_built()
 
@@ -230,6 +231,32 @@ static func _mark_bridge(r: Rect2) -> void:
 				bridge_cells[cy * COLS + cx] = 1
 
 
+## The tile grid (map_grid.gd) replaces the water layers wholesale.
+static func apply_layers(k: PackedByteArray, b: PackedByteArray, rects: Array) -> void:
+	ensure_built()
+	kinds = k
+	bridge_cells = b
+	waterways = []
+	bridge_rects = rects
+	reset_paths()
+
+
+static func reset_paths() -> void:
+	_astars = [null, null, null, null, null, null, null]
+	_shores = [null, null, null, null]
+
+
+## A building appeared / vanished: re-evaluate the path grids of the land levels in that tile rectangle.
+static func refresh_cells(x0: int, y0: int, x1: int, y1: int) -> void:
+	for lv in [4, 5, 6]:
+		var a: AStarGrid2D = _astars[lv]
+		if a == null:
+			continue
+		for cy in range(maxi(0, y0), mini(ROWS - 1, y1) + 1):
+			for cx in range(maxi(0, x0), mini(COLS - 1, x1) + 1):
+				a.set_point_solid(Vector2i(cx, cy), not _cell_open(cx, cy, lv))
+
+
 # ------------------------------------------------------------------ queries
 
 static func _cell_of(p: Vector2) -> Vector2i:
@@ -287,7 +314,9 @@ static func navigable(p: Vector2, draft: int) -> bool:
 static func _open(p: Vector2, level: int) -> bool:
 	if level <= 3:
 		return kind_at(p) >= level
-	return land_ok(p, level == 5)
+	if not land_ok(p, level == 5 or level == 6):
+		return false
+	return MapGrid.open_at(p, level)
 
 
 static func line_clear(a: Vector2, b: Vector2, level: int) -> bool:
@@ -353,8 +382,10 @@ static func _cell_open(cx: int, cy: int, level: int) -> bool:
 	if level <= 3:
 		return k >= level
 	if level == 4:
-		return k <= 1 or bridge_cells[i] == 1
-	return k <= 2 or bridge_cells[i] == 1
+		return (k <= 1 or bridge_cells[i] == 1) and not MapGrid.veh_blocked(i)
+	if level == 6:
+		return (k <= 2 or bridge_cells[i] == 1) and not MapGrid.veh_blocked(i)
+	return (k <= 2 or bridge_cells[i] == 1) and not MapGrid.foot_blocked(i)
 
 
 static func _astar(level: int) -> AStarGrid2D:
@@ -450,6 +481,12 @@ static func minimap_image(w: int, h: int) -> Image:
 			var p := Vector2((float(x) + 0.5) / float(w) * float(W),
 				float(Y_MIN) + (float(y) + 0.5) / float(h) * float(Y_MAX - Y_MIN))
 			var col := ground_color
+			match MapGrid.terrain_at(p):
+				MapGrid.FOREST: col = ground_color.darkened(0.35)
+				MapGrid.ROCK: col = Color(0.36, 0.36, 0.34, 1.0)
+				MapGrid.DIRT: col = ground_color.lerp(Color(0.38, 0.30, 0.17, 1.0), 0.5)
+			if MapGrid.custom and MapGrid.overlay_at(p) == MapGrid.O_ROAD:
+				col = Color(0.50, 0.46, 0.36, 1.0)
 			match kind_at(p):
 				3: col = Color(0.05, 0.15, 0.29, 1.0)
 				2: col = Color(0.10, 0.26, 0.44, 1.0)

@@ -91,3 +91,14 @@ Add a weapon: copy an entry, give it a new key. Give a unit `"weapon": "<key>"`.
 2. Edit `names` / `roster` rows, `mods`, `ban`, the three strategies' `setup`.
 3. Optional art: `assets/sprites/<id>_<slot>.png` (see ASSET_GUIDE.md).
 4. `python3 tools/check_data.py`, then start the game and pick the army in the prematch screen.
+
+## 4. Army-exclusive units (a unit only ONE army has)
+
+Add a `"units"` block to the army file. Each key is a brand-new unit id (not a slot), it gets its own card in the dock and
+only that army can build it:
+
+    "units": { "f15e_strike_eagle": { "from": "light_bomber", "name": "F-15E Strike Eagle", "hp": 300, "speed": 210,
+               "sprite": "us_army_f15e", "tab": "air", "requires": "airbase", "cost": 420 } }
+
+`from` copies a slot as a starting point; every field after it overrides. Use `"ban": ["<slot>"]` to hide a generic slot
+the army should not have, so the new unit replaces it instead of sitting next to it.

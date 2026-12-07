@@ -125,6 +125,8 @@ func _show_tab(tid: String) -> void:
 		if kind == "national" or ban.has(id):
 			continue
 		var d := GameData.def_for_faction(_fid, kind, id)
+		if bool(d.get("banned", false)):
+			continue
 		var icon := SpriteLib.get_texture(str(d.get("sprite", id)), str(d.get("shape", "box")))
 		_list.add_item("%s     $%d" % [str(d.get("name", id)), int(float(d.get("cost", 0)))], icon)
 		_entries.append([kind, id])

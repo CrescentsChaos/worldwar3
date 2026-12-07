@@ -28,7 +28,7 @@ func _build() -> void:
 	var left := VBoxContainer.new()
 	left.position = Vector2(72, 232)
 	left.size = Vector2(380, 440)
-	left.add_theme_constant_override("separation", 8)
+	left.add_theme_constant_override("separation", 5)
 	add_child(left)
 	left.add_child(_heading("New campaign"))
 	var names := {"easy": "RECRUIT", "normal": "VETERAN", "hard": "ELITE"}
@@ -36,6 +36,9 @@ func _build() -> void:
 		var d: String = diff
 		left.add_child(_btn("%s   -   %s" % [d.to_upper(), str(names[d])], func(): _new_game(d)))
 	left.add_child(_heading("Command"))
+	left.add_child(_btn("NATION BUILDER  (create your own army)", _open_builder))
+	left.add_child(_btn("CREATOR  (units, buildings, missiles)", _open_unit_creator))
+	left.add_child(_btn("MAP EDITOR  (draw tile maps)", _open_map_editor))
 	left.add_child(_btn("OPEN SPRITES FOLDER", _open_sprites))
 	left.add_child(_btn("ASSET MANAGER  (replace anything)", _open_assets))
 	left.add_child(_btn("ASSET GUIDE  (how to replace things)", _open_guide))
@@ -73,7 +76,7 @@ func _heading(text: String) -> Label:
 func _btn(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(0, 40)
+	b.custom_minimum_size = Vector2(0, 33)
 	b.focus_mode = Control.FOCUS_NONE
 	MilTheme.style_menu(b)
 	b.pressed.connect(cb)
@@ -89,6 +92,21 @@ func _new_game(diff: String) -> void:
 func _load(slot: String) -> void:
 	SaveManager.pending_load = slot
 	get_tree().change_scene_to_file("res://scenes/battle.tscn")
+
+
+func _open_builder() -> void:
+	NationBuilder.return_scene = "res://scenes/main_menu.tscn"
+	NationBuilder.open_id = ""
+	get_tree().change_scene_to_file("res://scenes/nation_builder.tscn")
+
+
+func _open_unit_creator() -> void:
+	UnitCreator.return_scene = "res://scenes/main_menu.tscn"
+	get_tree().change_scene_to_file("res://scenes/unit_creator.tscn")
+
+
+func _open_map_editor() -> void:
+	get_tree().change_scene_to_file("res://scenes/map_editor.tscn")
 
 
 func _open_assets() -> void:
